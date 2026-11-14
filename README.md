@@ -1,41 +1,155 @@
-# Claunchpad
+<p align="center">
+  <img src="docs/intro-en.png" width="300" alt="Claunchpad welcome screen">
+</p>
 
-A tiny Windows panel for [Claude Code](https://claude.com/claude-code): open any project in a terminal with Claude, in one click.
+<h1 align="center">Claunchpad</h1>
 
-[Türkçe aşağıda ↓](#türkçe)
+<p align="center">
+  <b>Open any project in Claude Code with one click.</b><br>
+  A tiny Windows launcher for <a href="https://claude.com/claude-code">Claude Code</a>: no more typing <code>cd ~/projects/...</code> before every session.
+</p>
 
-- Every project is a `Claude - <name>` shortcut on your desktop (or in one subfolder of it). No config file, no database.
-- **Claude ▶** opens a PowerShell terminal in that folder with `claude` running. **Folder** opens it in Explorer.
-- **Right-click**: continue the last conversation, pick an older one, open in VS Code, rename, choose a logo, move, relink, delete.
-- Drag a folder onto the panel to add it. Moved a project? The panel finds it again and carries Claude's history over.
-- Icons: the Claude icon plus your project's logo (found automatically) or its initial.
-- English and Turkish. Picks your Windows display language; change it from the ⚙ button.
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#user-guide">User guide</a> ·
+  <a href="#faq">FAQ</a> ·
+  <a href="#türkçe">Türkçe</a>
+</p>
+
+---
+
+## Why?
+
+If you use Claude Code on Windows, you probably start every session the same way: open a terminal, `cd` into the project folder (where was it again?), type `claude`, and remember whether you wanted `--continue` or `--resume`. With five or ten projects, that adds up.
+
+**Claunchpad is a small project switcher for Claude Code.** Add your project folders once. After that, opening Claude in the right folder is one click, or one double-click, from a panel or straight from your desktop.
+
+- **One click to a Claude terminal.** Press **Claude ▶** and a PowerShell window opens in that project's folder with `claude` already running.
+- **Continue where you left off.** Right-click → *Continue last conversation* (`claude --continue`) or *Pick an older conversation* (`claude --resume`). You can also make double-click always continue.
+- **Your projects as desktop shortcuts.** Each project becomes a `Claude - <name>` shortcut with its own icon: the Claude icon plus the project's logo (found automatically) or its first letter. They work even when the panel is closed, and you can pin them to Start or the taskbar.
+- **Drag and drop.** Drop any folder onto the window to add it.
+- **Moved a folder? No problem.** If a project folder moves, Claunchpad finds it again, updates the shortcut and copies over Claude's conversation history and memory for that project, so `--continue` still works.
+- **New project in one step.** *New project* creates a folder in your projects directory and opens Claude in it.
+- **No setup, no dependencies.** A single PowerShell script using the Windows PowerShell 5.1 that ships with Windows 10 and 11. No Node, no Python, no installer, no admin rights, no telemetry.
+- **English and Turkish.** It follows your Windows display language and can be switched in Settings.
+
+<p align="center">
+  <img src="docs/main-en.png" width="380" alt="Claunchpad project list">
+  &nbsp;
+  <img src="docs/menu-en.png" width="380" alt="Right-click menu: continue, resume, VS Code, rename, logo, move">
+</p>
 
 ## Install
-1. Install [Claude Code](https://claude.com/claude-code) so the `claude` command works.
-2. Download this repo (Code → Download ZIP) and put the folder somewhere permanent.
-3. Double-click `install.cmd`. A **Claunchpad** shortcut appears on your desktop.
 
-If you move the folder later, run `install.cmd` again.
+1. Install [Claude Code](https://claude.com/claude-code) and make sure the `claude` command works in a terminal.
+2. Download this repository: **Code → Download ZIP**, then extract it. Or:
+   ```powershell
+   git clone https://github.com/efesengul/claunchpad.git
+   ```
+3. Put the folder somewhere permanent, for example `C:\Users\<you>\claunchpad`.
+4. Double-click **`install.cmd`**. A **Claunchpad** shortcut appears on your desktop.
 
-Requirements: Windows 10/11 with the built-in Windows PowerShell 5.1. Nothing else to install.
+That's it. If you move the folder later, run `install.cmd` again.
 
-## Files
-- `panel.ps1`: the whole app (WinForms). Must be saved as UTF-8 **with BOM**, otherwise PowerShell 5.1 garbles non-ASCII text.
-- `install.cmd`: creates the desktop shortcut.
-- `icons\`: generated icons (personal, git-ignored).
+> **Windows says the script is blocked?** Right-click the ZIP before extracting → *Properties* → tick *Unblock*. `install.cmd` already runs the script with `-ExecutionPolicy Bypass`, so you don't need to change any system policy.
+
+## User guide
+
+### 1. First launch
+A welcome screen explains the basics. Press **Get started**.
+
+### 2. Add your first project
+The list starts empty. Choose one:
+- **+ Add your first project** and pick a folder,
+- drag a folder from Explorer onto the window, or
+- **Start a new project** to create a fresh folder in your projects directory.
+
+<p align="center"><img src="docs/empty-en.png" width="320" alt="Empty state with Add your first project button"></p>
+
+### 3. Open Claude
+- **Claude ▶** or **double-click** a row: opens a terminal in that folder running `claude`.
+- **Folder**: opens the folder in Explorer.
+- **Enter** opens the selected project; **Shift+Enter** continues the last conversation.
+
+### 4. Right-click menu
+| Item | What it does |
+|---|---|
+| Open Claude | New Claude session in the project folder |
+| Continue last conversation | `claude --continue` |
+| Pick an older conversation | `claude --resume` |
+| Open folder / Open in VS Code / Copy path | The usual shortcuts |
+| Rename (F2) | Renames the shortcut (not the folder) |
+| Choose logo / Back to initial | Set the project's icon by hand |
+| Move… | Moves the folder and keeps the shortcut and Claude history working |
+| Relink… | Point a "Not found" project at its new location |
+| Delete shortcut (Del) | Removes the shortcut only; your folder is never touched |
+
+### 5. Settings
+Click **⚙** in the top-right corner.
+
+<p align="center"><img src="docs/settings-en.png" width="320" alt="Settings: language, double-click behavior, projects folder"></p>
+
+- **Language**: English or Türkçe.
+- **Double-click and Claude ▶**: start a new conversation, or always continue the last one.
+- **Projects folder**: where *New project* creates folders and where folder pickers open.
+- **Show welcome screen**: see the intro again.
+
+## FAQ
+
+**Where are my projects stored?**
+Nowhere new. Each project is just a `Claude - <name>.lnk` shortcut on your desktop, or in one subfolder of it if you want them grouped (for example `Desktop\Claude\`). Delete the shortcut and it's gone from the list. Settings are four small values in the registry under `HKCU\Software\Claunchpad`.
+
+**Does it change my projects?**
+No. Claunchpad only reads your folders to find a logo. It writes only when you explicitly *Move* a project or create a *New project*.
+
+**Which terminal does it open?**
+Windows PowerShell, titled with the project name, running `claude` in the project folder.
+
+**Does it work with Windows Terminal / WSL?**
+It opens a regular PowerShell console. If Windows Terminal is your default terminal app, Windows opens it there. WSL projects are not supported yet.
+
+**macOS / Linux?**
+No, this is a Windows-only tool (WinForms). On macOS/Linux a shell alias or `zoxide` does a similar job.
+
+**How do I uninstall?**
+Delete the Claunchpad folder, the `Claunchpad` desktop shortcut, any `Claude - *` shortcuts you no longer want, and optionally the registry key `HKCU\Software\Claunchpad`.
+
+## For developers
+
+- `panel.ps1`: the whole app (WinForms on Windows PowerShell 5.1). Save it as **UTF-8 with BOM**, otherwise PowerShell 5.1 garbles non-ASCII text.
+- `. .\panel.ps1 -NoUI` loads the functions without opening the window, which is handy for scripting (`Set-Shortcut`, `Move-Project`, …).
+- UI strings live in the `$L` table, with Turkish and English side by side. PRs adding more languages are welcome.
+- `install.cmd`: creates the desktop shortcut. `icons\`: generated icons (git-ignored).
+
+---
 
 ## Türkçe
 
-Claude Code için küçük bir Windows paneli: istediğin projeyi tek tıkla terminalde Claude ile aç.
+**Claunchpad, Windows için küçük bir Claude Code proje paneli.** Her seferinde terminal açıp `cd` ile proje klasörünü aramak yerine, projeni listeden seç ve tek tıkla Claude'u o klasörde aç.
 
-- Her proje masaüstünde (ya da bir alt klasöründe) bir `Claude - <ad>` kısayolu. Ayar dosyası yok.
-- **Claude ▶**: o klasörde terminal açar ve `claude` başlatır. **Klasör**: Explorer'da açar.
-- **Sağ tık**: son konuşmaya devam et, eski konuşmalardan seç, VS Code, yeniden adlandır, logo seç, taşı, yeniden bağla, sil.
-- Klasörü panele sürükleyerek ekle. Proje taşındıysa panel bulur, Claude geçmişini de taşır.
-- Dil Windows dilinden gelir (Türkçe değilse İngilizce); ⚙ düğmesinden değiştirilebilir.
+<p align="center">
+  <img src="docs/intro-tr.png" width="300" alt="Karşılama ekranı">
+  &nbsp;
+  <img src="docs/main-tr.png" width="300" alt="Proje listesi">
+</p>
 
-**Kurulum:** Claude Code'u kur, bu repoyu indirip kalıcı bir yere koy, `install.cmd`'ye çift tıkla.
+**Neler yapar?**
+- **Claude ▶** ya da çift tık: proje klasöründe terminal açar, `claude` çalışır.
+- **Sağ tık**: son konuşmaya devam et (`--continue`), eski konuşmalardan seç (`--resume`), VS Code'da aç, yeniden adlandır, logo seç, taşı, yeniden bağla, sil.
+- Projeler masaüstünde `Claude - <ad>` kısayolu olarak durur, logolarıyla birlikte. Panel kapalıyken de çalışırlar.
+- Klasörü pencereye sürükleyerek ekle. Klasör yer değiştirirse panel onu bulur ve Claude geçmişini de taşır.
+- **⚙ Ayarlar**: dil (Türkçe/English), çift tıkın ne yapacağı, projeler klasörü.
+- Kurulum gerektiren hiçbir şey yok: Windows'taki PowerShell 5.1 yeterli.
+
+**Kurulum**
+1. [Claude Code](https://claude.com/claude-code)'u kur (`claude` komutu çalışmalı).
+2. Bu repoyu indir (**Code → Download ZIP**) ve klasörü kalıcı bir yere koy.
+3. `install.cmd`'ye çift tıkla. Masaüstüne **Claunchpad** gelir.
+
+Dil, Windows diline göre otomatik seçilir (Türkçe değilse İngilizce). ⚙ düğmesinden değiştirebilirsin.
 
 ## License
-MIT
+
+[MIT](LICENSE). Free to use, change and share.
+
+<sub>Claunchpad is an independent open-source project and is not affiliated with Anthropic. Claude and Claude Code are trademarks of Anthropic.</sub>

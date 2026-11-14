@@ -2,7 +2,8 @@
 # panel.ps1        -> pencereyi açar
 # . panel.ps1 -NoUI -> sadece fonksiyonları yükler (betik içinden kullanım için)
 # panel.ps1 -Install -> masaüstüne panel kısayolunu koyar (install.cmd bunu çağırır)
-param([switch]$NoUI, [switch]$Install)
+# panel.ps1 -Settings -> ayarlar ekranıyla açılır (dil değişince yeniden başlatma için)
+param([switch]$NoUI, [switch]$Install, [switch]$Settings)
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
 if (-not ('N' -as [type])) {
@@ -17,10 +18,16 @@ public static class N {
 $desk     = [Environment]::GetFolderPath('Desktop')
 $iconDir  = Join-Path $PSScriptRoot 'icons'
 
-# ---------- dil ----------
-# tek ayar (dil) kayıt defterinde; seçilmemişse Windows arayüz dili tr ise Türkçe, değilse İngilizce
+# ---------- ayarlar + dil ----------
+# ayarlar kayıt defterinde (Lang, OpenMode, ProjRoot, IntroSeen)
 $regKey = 'HKCU:\Software\Claunchpad'
-$lang = (Get-ItemProperty -LiteralPath $regKey -Name Lang -ErrorAction SilentlyContinue).Lang
+function Get-Pref([string]$n) { (Get-ItemProperty -LiteralPath $regKey -Name $n -ErrorAction SilentlyContinue).$n }
+function Set-Pref([string]$n, $v) {
+    if (-not (Test-Path -LiteralPath $regKey)) { $null = New-Item -Path $regKey }   # -Force mevcut anahtarı silip yeniden kurar
+    Set-ItemProperty -LiteralPath $regKey -Name $n -Value $v
+}
+# dil seçilmemişse Windows arayüz dili tr ise Türkçe, değilse İngilizce
+$lang = Get-Pref Lang
 if ($lang -notin 'tr', 'en') { $lang = if ((Get-UICulture).TwoLetterISOLanguageName -eq 'tr') { 'tr' } else { 'en' } }
 $L = @{
   tr = @{ projDir = 'projeler'; noDir = 'Klasör bulunamadı: {0}'; exists = 'Hedefte aynı adlı klasör var: {0}'; already = 'Zaten var: {0}'
@@ -31,7 +38,13 @@ $L = @{
     mCopy = 'Yolu kopyala'; mRen = 'Yeniden adlandır'; newName = 'Yeni ad:'; mLogo = 'Logo seç'; image = 'Görsel'; mLetter = 'Baş harfe dön'
     mMove = 'Taşı…'; moveTo = '''{0}'' nereye taşınsın? (içine taşınır)'; mRel = 'Yeniden bağla…'; relTo = '''{0}'' klasörünün yeni yeri'
     mDel = 'Kısayolu sil'; delAsk = '''{0}'' kısayolu silinsin mi? (klasöre dokunulmaz)'; del = 'Sil'; pickAdd = 'Claude ile açılacak klasör'
-    newAsk = '{0} altında oluşturulacak klasörün adı:'; settings = 'Ayarlar'; language = 'Dil' }
+    newAsk = '{0} altında oluşturulacak klasörün adı:'; settings = 'Ayarlar'; language = 'Dil'
+    openMode = 'Çift tık ve Claude ▶ ile'; newConv = 'Yeni konuşma başlat'; contConv = 'Son konuşmaya devam et'
+    projDesc = 'Yeni projeler burada oluşur, klasör seçici buradan başlar.'; change = 'Değiştir…'; showIntro = 'Karşılama ekranını göster'
+    introDesc = "İstediğin projeyi tek tıkla Claude Code'da aç.`nTerminalde cd ile klasör aramak yok."
+    introF1 = 'Claude ▶   Proje klasöründe hazır terminal'; introF2 = '↻   Son konuşmana kaldığın yerden devam'; introF3 = '⌂   Projelerin masaüstünde, logolarıyla'
+    start = 'Başlayalım  →'; emptyTitle = 'Henüz proje yok'; emptyDesc = "Claude ile açmak istediğin klasörü ekle`nya da bu pencereye sürükle."
+    addFirst = '+  İlk projeni ekle'; createNew = 'Sıfırdan yeni proje' }
   en = @{ projDir = 'projects'; noDir = 'Folder not found: {0}'; exists = 'A folder with the same name already exists: {0}'; already = 'Already exists: {0}'
     installed = 'Added "Claunchpad" to the desktop.'; noClaude = 'Warning: claude not found. Install Claude Code first: https://claude.com/claude-code'
     hint = 'Double-click: open   ·   Right-click: options   ·   Drop a folder: add'; add = '+  Add folder'; root = 'Projects folder'; new = 'New project'
@@ -40,11 +53,19 @@ $L = @{
     mCopy = 'Copy path'; mRen = 'Rename'; newName = 'New name:'; mLogo = 'Choose logo'; image = 'Image'; mLetter = 'Back to initial'
     mMove = 'Move…'; moveTo = 'Where should ''{0}'' go? (moved inside)'; mRel = 'Relink…'; relTo = 'New location of ''{0}'''
     mDel = 'Delete shortcut'; delAsk = 'Delete the ''{0}'' shortcut? (the folder is not touched)'; del = 'Delete'; pickAdd = 'Folder to open with Claude'
-    newAsk = 'Name of the new folder under {0}:'; settings = 'Settings'; language = 'Language' }
+    newAsk = 'Name of the new folder under {0}:'; settings = 'Settings'; language = 'Language'
+    openMode = 'Double-click and Claude ▶'; newConv = 'Start a new conversation'; contConv = 'Continue last conversation'
+    projDesc = 'New projects are created here; folder pickers start here.'; change = 'Change…'; showIntro = 'Show welcome screen'
+    introDesc = "Open any project in Claude Code with one click.`nNo more cd-ing around in the terminal."
+    introF1 = 'Claude ▶   A terminal ready in your project folder'; introF2 = '↻   Pick up your last conversation'; introF3 = '⌂   Your projects on the desktop, with their logos'
+    start = 'Get started  →'; emptyTitle = 'No projects yet'; emptyDesc = "Add a folder you want to open with Claude,`nor drag one onto this window."
+    addFirst = '+  Add your first project'; createNew = 'Start a new project' }
 }[$lang]
 
-# mevcut projeler\ klasörü dil değişse de korunur
-$projRoot = Join-Path $HOME $(if (Test-Path -LiteralPath (Join-Path $HOME 'projeler')) { 'projeler' } else { $L.projDir })
+# ayarlardan; yoksa mevcut projeler\ klasörü (dil değişse de korunur), o da yoksa dile göre
+$projRoot = Get-Pref ProjRoot
+if (-not $projRoot) { $projRoot = Join-Path $HOME $(if (Test-Path -LiteralPath (Join-Path $HOME 'projeler')) { 'projeler' } else { $L.projDir }) }
+$openFlags = [string](Get-Pref OpenMode)   # çift tık / ▶: '' ya da '--continue'
 $claudeExe = (Get-Command claude -ErrorAction SilentlyContinue).Source
 $shell    = New-Object -ComObject WScript.Shell
 $null = New-Item -ItemType Directory -Force $iconDir
@@ -255,29 +276,97 @@ $list = New-Object Windows.Forms.ListBox -Property @{ Left = 0; Top = 0; Width =
     DrawMode = 'OwnerDrawFixed'; ItemHeight = 66; BorderStyle = 'None'; BackColor = $bg; IntegralHeight = $false }
 $wrap.Controls.Add($list)
 
-function New-Btn($text, $left, $color) {
-    $b = New-Object Windows.Forms.Button -Property @{ Text = $text; Left = $left; Top = 566; Height = 38; Width = 140; FlatStyle = 'Flat'
-        BackColor = $color; ForeColor = [Drawing.Color]::White; Font = (New-Object Drawing.Font 'Segoe UI Semibold', 9.5); Anchor = 'Bottom,Left'; Cursor = 'Hand' }
+function New-Flat($text, $x, $y, $w, $color, $anchor = 'Top,Left', $h = 38) {
+    $b = New-Object Windows.Forms.Button -Property @{ Text = $text; Left = $x; Top = $y; Height = $h; Width = $w; FlatStyle = 'Flat'
+        BackColor = $color; ForeColor = [Drawing.Color]::White; Font = (New-Object Drawing.Font 'Segoe UI Semibold', 9.5); Anchor = $anchor; Cursor = 'Hand' }
     $b.FlatAppearance.BorderSize = 0; $b
 }
-$btnAdd  = New-Btn $L.add 14 $accent
-$btnRoot = New-Btn $L.root 162 $card
-$btnNew  = New-Btn $L.new 310 $card
-$btnSet = New-Object Windows.Forms.Button -Property @{ Text = '⚙'; Left = 412; Top = 14; Width = 34; Height = 34; FlatStyle = 'Flat'; BackColor = $bg; ForeColor = $muted
-    Font = (New-Object Drawing.Font 'Segoe UI Symbol', 13); Anchor = 'Top,Right'; Cursor = 'Hand' }
-$btnSet.FlatAppearance.BorderSize = 0; $btnSet.FlatAppearance.MouseOverBackColor = $card
-(New-Object Windows.Forms.ToolTip).SetToolTip($btnSet, $L.settings)
-$setMenu = New-Object Windows.Forms.ContextMenuStrip -Property @{ Font = (New-Object Drawing.Font 'Segoe UI', 9.5) }
-$hdr = $setMenu.Items.Add($L.language); $hdr.Enabled = $false
-foreach ($o in @(@('tr', 'Türkçe'), @('en', 'English'))) {
-    $i = $setMenu.Items.Add($o[1]); $i.Tag = $o[0]; $i.Checked = $o[0] -eq $lang
-    # dil değişince paneli yeniden başlat: tüm metinleri tek tek güncellemekten basit
-    $i.Add_Click({ param($s) if ($s.Tag -eq $lang) { return }
-        $null = New-Item -Path $regKey -Force; Set-ItemProperty -LiteralPath $regKey -Name Lang -Value $s.Tag
-        Start-Process powershell.exe -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`""; $f.Close() })
+function New-Text($text, $x, $y, $font = $fPath, $color = $fg) {
+    New-Object Windows.Forms.Label -Property @{ Text = $text; Left = $x; Top = $y; AutoSize = $true; Font = $font; ForeColor = $color }
 }
-$btnSet.Add_Click({ $setMenu.Show($btnSet, 0, $btnSet.Height) })
-$f.Controls.AddRange(@($head, $hint, $wrap, $btnAdd, $btnRoot, $btnNew, $btnSet))
+# tam genişlik, ortalı metin; pencere büyüyünce ortada kalır
+function New-Center($text, $y, $h, $font, $color, $w) {
+    New-Object Windows.Forms.Label -Property @{ Text = $text; Left = 0; Top = $y; Width = $w; Height = $h; Font = $font; ForeColor = $color
+        TextAlign = 'MiddleCenter'; Anchor = 'Top,Left,Right'; BackColor = 'Transparent' }
+}
+$btnAdd  = New-Flat $L.add 14 566 140 $accent 'Bottom,Left'
+$btnRoot = New-Flat $L.root 162 566 140 $card 'Bottom,Left'
+$btnNew  = New-Flat $L.new 310 566 140 $card 'Bottom,Left'
+$btnSet  = New-Flat '⚙' 412 14 34 $bg 'Top,Right' 34
+$btnSet.ForeColor = $muted; $btnSet.Font = New-Object Drawing.Font 'Segoe UI Symbol', 13; $btnSet.FlatAppearance.MouseOverBackColor = $card
+(New-Object Windows.Forms.ToolTip).SetToolTip($btnSet, $L.settings)
+
+# boş liste: ilk projeyi eklemeye yönlendiren alan (aynı zamanda bırakma alanı)
+$empty = New-Object Windows.Forms.Panel -Property @{ Left = 14; Top = 80; Width = 432; Height = 470; Anchor = 'Top,Bottom,Left,Right'; Visible = $false; AllowDrop = $true }
+$empty.Add_Paint({ param($s, $e)
+    $e.Graphics.SmoothingMode = 'AntiAlias'
+    $pen = New-Object Drawing.Pen ([Drawing.Color]::FromArgb(80, 76, 70)), 1.5; $pen.DashStyle = 'Dash'
+    $r = $empty.ClientRectangle; $p = New-Object Drawing.Drawing2D.GraphicsPath; $rad = 14; $w = $r.Width - 3; $h = $r.Height - 3
+    $p.AddArc(1, 1, 2 * $rad, 2 * $rad, 180, 90); $p.AddArc($w - 2 * $rad, 1, 2 * $rad, 2 * $rad, 270, 90)
+    $p.AddArc($w - 2 * $rad, $h - 2 * $rad, 2 * $rad, 2 * $rad, 0, 90); $p.AddArc(1, $h - 2 * $rad, 2 * $rad, 2 * $rad, 90, 90); $p.CloseFigure()
+    $e.Graphics.DrawPath($pen, $p) })
+$empty.Add_Resize({ $empty.Invalidate() })
+$eAdd = New-Flat $L.addFirst 96 250 240 $accent 'Top' 44
+$eNew = New-Flat $L.createNew 96 304 240 $card 'Top' 38
+$eAdd.Add_Click({ $btnAdd.PerformClick() }); $eNew.Add_Click({ $btnNew.PerformClick() })
+$empty.Controls.AddRange(@(
+    (New-Center '📂' 110 60 (New-Object Drawing.Font 'Segoe UI Emoji', 30) $muted 432),
+    (New-Center $L.emptyTitle 172 30 (New-Object Drawing.Font 'Segoe UI Semibold', 14) $fg 432),
+    (New-Center $L.emptyDesc 202 40 (New-Object Drawing.Font 'Segoe UI', 9.5) $muted 432), $eAdd, $eNew))
+$f.Controls.AddRange(@($head, $hint, $empty, $wrap, $btnAdd, $btnRoot, $btnNew, $btnSet))
+
+# ekranlar: ana pencerenin üstünü kaplayan paneller
+# Size baştan verilmeli: yoksa panel 200x100 doğar, sonra büyüyünce Anchor'lı çocuklar kayar
+function New-Screen { $p = New-Object Windows.Forms.Panel -Property @{ Size = $f.ClientSize; Dock = 'Fill'; BackColor = $bg; Visible = $false }; $f.Controls.Add($p); $p }
+function Show-Screen($p) { $p.Visible = $true; $p.BringToFront() }
+function Restart-Panel([string]$a) {
+    Start-Process powershell.exe -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`" $a"; $f.Close()
+}
+
+# ---------- ayarlar ekranı ----------
+$pSet = New-Screen
+$back = New-Flat '←' 12 14 34 $bg 'Top,Left' 34
+$back.ForeColor = $fg; $back.Font = New-Object Drawing.Font 'Segoe UI', 13; $back.FlatAppearance.MouseOverBackColor = $card
+$back.Add_Click({ $pSet.Visible = $false })
+$fSec = New-Object Drawing.Font 'Segoe UI Semibold', 10.5
+$pSet.Controls.AddRange(@($back, (New-Text $L.settings 50 15 (New-Object Drawing.Font 'Segoe UI Semibold', 16)),
+    (New-Text $L.language 20 84 $fSec), (New-Text $L.openMode 20 176 $fSec), (New-Text $L.root 20 268 $fSec),
+    (New-Text $L.projDesc 20 292 $fPath $muted)))
+$i = 0
+foreach ($o in @(@('tr', 'Türkçe'), @('en', 'English'))) {
+    $b = New-Flat $o[1] (20 + 210 * $i++) 112 200 $(if ($o[0] -eq $lang) { $accent } else { $card }); $b.Tag = $o[0]
+    # dil değişince yeniden başlat: tüm metinleri tek tek güncellemekten basit
+    $b.Add_Click({ param($s) if ($s.Tag -ne $lang) { Set-Pref Lang $s.Tag; Restart-Panel '-Settings' } })
+    $pSet.Controls.Add($b)
+}
+$i = 0
+$modeBtns = foreach ($o in @(@('', $L.newConv), @('--continue', $L.contConv))) {
+    $b = New-Flat $o[1] (20 + 210 * $i++) 204 200 $(if ($o[0] -eq $openFlags) { $accent } else { $card }); $b.Tag = $o[0]
+    $b.Add_Click({ param($s) Set-Pref OpenMode $s.Tag; $script:openFlags = $s.Tag
+        foreach ($m in $modeBtns) { $m.BackColor = $(if ($m.Tag -eq $s.Tag) { $accent } else { $card }) } })
+    $pSet.Controls.Add($b); $b
+}
+$pathBox = New-Object Windows.Forms.Label -Property @{ Text = $projRoot; Left = 20; Top = 318; Width = 290; Height = 38; BackColor = $card; ForeColor = $fg
+    TextAlign = 'MiddleLeft'; AutoEllipsis = $true; Padding = '10,0,6,0'; Anchor = 'Top,Left,Right' }
+$bPath = New-Flat $L.change 320 318 120 $card 'Top,Right'
+$bPath.Add_Click({ $p = Pick-Folder $L.root $projRoot; if ($p) { Set-Pref ProjRoot $p; $script:projRoot = $p; $pathBox.Text = $p } })
+$bIntro = New-Flat $L.showIntro 20 400 200 $card
+$bIntro.Add_Click({ Show-Screen $pIntro })
+$link = New-Object Windows.Forms.LinkLabel -Property @{ Text = 'Claunchpad  ·  github.com/efesengul/claunchpad'; Left = 20; Top = 588; AutoSize = $true
+    Anchor = 'Bottom,Left'; LinkColor = $muted; ActiveLinkColor = $accent; LinkBehavior = 'HoverUnderline' }
+$link.Add_LinkClicked({ Start-Process 'https://github.com/efesengul/claunchpad' })
+$pSet.Controls.AddRange(@($pathBox, $bPath, $bIntro, $link))
+
+# ---------- karşılama ekranı (ilk açılış) ----------
+$pIntro = New-Screen
+$logo = New-Object Windows.Forms.PictureBox -Property @{ Image = $app; SizeMode = 'Zoom'; Left = 174; Top = 96; Width = 112; Height = 112; Anchor = 'Top' }
+$bStart = New-Flat $L.start 130 470 200 $accent 'Top' 46
+$bStart.Font = New-Object Drawing.Font 'Segoe UI Semibold', 10.5
+$bStart.Add_Click({ Set-Pref IntroSeen 1; $pIntro.Visible = $false })
+$fFeat = New-Object Drawing.Font 'Segoe UI', 9.75
+$pIntro.Controls.AddRange(@($logo, (New-Center 'Claunchpad' 222 48 (New-Object Drawing.Font 'Segoe UI Semibold', 24) $fg 460),
+    (New-Center $L.introDesc 274 46 (New-Object Drawing.Font 'Segoe UI', 10.5) $muted 460),
+    (New-Center $L.introF1 344 24 $fFeat $fg 460), (New-Center $L.introF2 370 24 $fFeat $fg 460), (New-Center $L.introF3 396 24 $fFeat $fg 460), $bStart))
 
 function Refresh-List {
     $list.Items.Clear(); $icons.Clear()
@@ -289,6 +378,7 @@ function Refresh-List {
         $icons[$it.Lnk] = Get-IconBitmap $it.Icon 48
         [void]$list.Items.Add($it)
     }
+    $none = $list.Items.Count -eq 0; $empty.Visible = $none; $wrap.Visible = -not $none   # Visible okuması pencere açılmadan hep false
 }
 
 # satır içi düğmeler; liste kaydırma çubuğu kadar geniş olduğundan görünen genişlik $wrap'tan alınır
@@ -373,7 +463,7 @@ $menu.Add_Opening({ param($s, $e)
 $list.ContextMenuStrip = $menu
 
 $list.Add_MouseDown({ param($s, $e) $i = $list.IndexFromPoint($e.Location); if ($i -ge 0) { $list.SelectedIndex = $i } })
-$list.Add_DoubleClick({ $it = Sel; if ($it -and $it.Exists) { Start-Claude $it.Dir $it.Name '' } })
+$list.Add_DoubleClick({ $it = Sel; if ($it -and $it.Exists) { Start-Claude $it.Dir $it.Name $openFlags } })
 
 function Hit-Button($pt) {   # imleç hangi satırın hangi düğmesinde: @(öğe, 'Run'|'Dir') ya da $null
     $i = $list.IndexFromPoint($pt); if ($i -lt 0) { return }
@@ -383,12 +473,12 @@ function Hit-Button($pt) {   # imleç hangi satırın hangi düğmesinde: @(öğ
 $list.Add_MouseClick({ param($s, $e)
     if ($e.Button -ne 'Left') { return }
     $h = Hit-Button $e.Location; if (-not $h -or -not $h[0].Exists) { return }
-    if ($h[1] -eq 'Run') { Start-Claude $h[0].Dir $h[0].Name '' } else { Start-Process explorer.exe $h[0].Dir }
+    if ($h[1] -eq 'Run') { Start-Claude $h[0].Dir $h[0].Name $openFlags } else { Start-Process explorer.exe $h[0].Dir }
 })
 $list.Add_MouseMove({ param($s, $e) $list.Cursor = $(if (Hit-Button $e.Location) { [Windows.Forms.Cursors]::Hand } else { [Windows.Forms.Cursors]::Default }) })
 $list.Add_KeyDown({ param($s, $e)
     $it = Sel; if (-not $it) { return }
-    if ($e.KeyCode -eq 'Enter' -and $it.Exists) { Start-Claude $it.Dir $it.Name $(if ($e.Shift) { '--continue' } else { '' }) }
+    if ($e.KeyCode -eq 'Enter' -and $it.Exists) { Start-Claude $it.Dir $it.Name $(if ($e.Shift) { '--continue' } else { $openFlags }) }
     if ($e.KeyCode -eq 'Delete') { $mDel.PerformClick() }
     if ($e.KeyCode -eq 'F2') { $mRen.PerformClick() }
 })
@@ -401,11 +491,13 @@ $btnNew.Add_Click({
         $null = New-Item -ItemType Directory $d; Set-Shortcut $d; Start-Claude $d $n '' } } })
 
 $list.AllowDrop = $true
-foreach ($c in $f, $list) {
+foreach ($c in $f, $list, $empty) {
     $c.Add_DragEnter({ param($s, $e) if ($e.Data.GetDataPresent('FileDrop')) { $e.Effect = 'Copy' } })
     $c.Add_DragDrop({ param($s, $e)
         Try-Do { foreach ($p in $e.Data.GetData('FileDrop')) { if (Test-Path -LiteralPath $p -PathType Container) { Set-Shortcut $p } } } })
 }
 
 Refresh-List
+if (-not (Get-Pref IntroSeen)) { Show-Screen $pIntro }
+if ($Settings) { Show-Screen $pSet }
 [void]$f.ShowDialog()
