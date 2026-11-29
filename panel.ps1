@@ -3,7 +3,8 @@
 # . panel.ps1 -NoUI -> sadece fonksiyonları yükler (betik içinden kullanım için)
 # panel.ps1 -Install -> masaüstüne panel kısayolunu koyar (install.cmd bunu çağırır)
 # panel.ps1 -Settings -> ayarlar ekranıyla açılır (dil değişince yeniden başlatma için)
-param([switch]$NoUI, [switch]$Install, [switch]$Settings)
+# panel.ps1 -Tray -> pencere açılmadan tepside başlar (Windows ile başlat)
+param([switch]$NoUI, [switch]$Install, [switch]$Settings, [switch]$Tray)
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
 if (-not ('N' -as [type])) {
@@ -32,42 +33,68 @@ if ($lang -notin 'tr', 'en') { $lang = if ((Get-UICulture).TwoLetterISOLanguageN
 $L = @{
   tr = @{ projDir = 'projeler'; noDir = 'Klasör bulunamadı: {0}'; exists = 'Hedefte aynı adlı klasör var: {0}'; already = 'Zaten var: {0}'
     installed = 'Masaüstüne "Claunchpad" eklendi.'; noClaude = 'Uyarı: claude bulunamadı. Önce Claude Code kurulmalı: https://claude.com/claude-code'
-    hint = 'Çift tık: aç   ·   Sağ tık: seçenekler   ·   Klasör sürükle: ekle'; add = '+  Klasör ekle'; root = 'Projeler klasörü'; new = 'Yeni proje'
+    hint = 'Sürükle: sırala   ·   F2: yeniden adlandır   ·   Sağ tık: seçenekler'; add = 'Klasör ekle'; root = 'Projeler klasörü'; new = 'Yeni proje'
     missing = 'Bulunamadı · sağ tık > Yeniden bağla'; folder = 'Klasör'; oops = 'Olmadı'
     mOpen = 'Claude''u aç'; mCont = 'Son konuşmaya devam et'; mPick = 'Eski konuşmalardan seç'; mExp = 'Klasörü aç'; mCode = 'VS Code''da aç'
     mCopy = 'Yolu kopyala'; mRen = 'Yeniden adlandır'; newName = 'Yeni ad:'; mLogo = 'Logo seç'; image = 'Görsel'; mLetter = 'Baş harfe dön'
     mMove = 'Taşı…'; moveTo = '''{0}'' nereye taşınsın? (içine taşınır)'; mRel = 'Yeniden bağla…'; relTo = '''{0}'' klasörünün yeni yeri'
     mDel = 'Kısayolu sil'; delAsk = '''{0}'' kısayolu silinsin mi? (klasöre dokunulmaz)'; del = 'Sil'; pickAdd = 'Claude ile açılacak klasör'
     newAsk = '{0} altında oluşturulacak klasörün adı:'; settings = 'Ayarlar'; language = 'Dil'
-    openMode = 'Çift tık ve Claude ▶ ile'; newConv = 'Yeni konuşma başlat'; contConv = 'Son konuşmaya devam et'
+    openMode = 'Çift tık ve Enter'; newConv = 'Yeni konuşma başlat'; contConv = 'Son konuşmaya devam et'
     projDesc = 'Yeni projeler burada oluşur, klasör seçici buradan başlar.'; change = 'Değiştir…'; showIntro = 'Karşılama ekranını göster'
     introDesc = "İstediğin projeyi tek tıkla Claude Code'da aç.`nTerminalde cd ile klasör aramak yok."
-    introF1 = 'Claude ▶   Proje klasöründe hazır terminal'; introF2 = '↻   Son konuşmana kaldığın yerden devam'; introF3 = '⌂   Projelerin masaüstünde, logolarıyla'
+    introF1 = 'Proje klasöründe hazır Claude terminali'; introF2 = 'Son konuşmana kaldığın yerden devam'; introF3 = 'Ctrl+Alt+Space ile her yerden aç'
     start = 'Başlayalım  →'; emptyTitle = 'Henüz proje yok'; emptyDesc = "Claude ile açmak istediğin klasörü ekle`nya da bu pencereye sürükle."
     addFirst = '+  İlk projeni ekle'; createNew = 'Sıfırdan yeni proje'; ok = 'Tamam'; cancel = 'İptal'
     test = 'Test'; noTest = 'Çalışan localhost sunucusu ya da .html dosyası bulunamadı. Önce sunucuyu başlat (ör. npm run dev).'
     mAlt = 'Sekmeye taşı'; accName = 'Sekme adı:'; acc = 'Sekme {0}'; tabTip = 'Sağ tık: ad ve Claude hesabı  ·  Projeyi buraya sürükle: taşı'
     newTab = 'Yeni sekme (varsayılan Claude hesabıyla; sağ tıkla değiştirilebilir)'; tabAcc = 'Claude hesabı'
-    accMain = 'Varsayılan hesap  (~\.claude)'; accSep = 'Ayrı hesap  (~\.claude-{0})'; accNew = 'Yeni ayrı hesap (ilk açılışta giriş ister)' }
+    accMain = 'Varsayılan hesap  (~\.claude)'; accSep = 'Ayrı hesap  (~\.claude-{0})'; accNew = 'Yeni ayrı hesap (ilk açılışta giriş ister)'; more = 'Diğer seçenekler'
+    tabsCap = 'SEKMELER'; newTabS = 'Yeni sekme'; search = 'Proje ara…   (Ctrl+K)'; openAll = 'Tümünü aç'; openAllAsk = '{0} proje birden açılsın mı?'
+    sortNames = 'Elle|Son açılan|Ad'; ago = 'şimdi|{0} dk|{0} sa|{0} g|{0} hf'; results = 'Arama sonuçları'
+    noRes = 'Eşleşen proje yok'; noResDesc = 'Tüm sekmelerde arandı.  Esc ile temizle.'
+    mPin = 'Sabitle'; mUnpin = 'Sabitlemeyi kaldır'; mLaunch = 'Başlatma ayarları…'; mColor = 'Renk'; colTab = 'Sekmenin rengi'; colCustom = 'Özel renk…'
+    colNames = 'Turuncu|Mor|Mavi|Yeşil|Altın|Pembe|Turkuaz|Kırmızı|Fıstık|Gri'; tDel = 'Sekmeyi sil (boşsa)'; tOpen = 'Sekmedekilerin hepsini aç'
+    launchTitle = 'Başlatma ayarları: {0}'; lMode = 'Çift tık ve Enter ile'; lDefault = 'Genel ayar'; lNew = 'Yeni'; lCont = 'Devam'; lPick = 'Seç'
+    lArgs = 'Ek claude argümanları  (ör. --model opus)'; lEnv = 'Ortam değişkenleri  (satır başına AD=değer)'; lNote = 'Masaüstü kısayolu da bu ayarlarla açılır.'
+    secLook = 'GÖRÜNÜM'; secBeh = 'DAVRANIŞ'; secGen = 'GENEL'; secKeys = 'KLAVYE'
+    theme = 'Tema'; thDark = 'Koyu'; thGraphite = 'Grafit'; thLight = 'Açık'; accentLbl = 'Vurgu rengi'; density = 'Yoğunluk'; dComfy = 'Rahat'; dCompact = 'Sıkı'
+    fontSize = 'Yazı boyutu'; fsS = 'Küçük'; fsM = 'Normal'; fsL = 'Büyük'; sortLbl = 'Sıralama'
+    trayLbl = 'Kapatınca tepside çalış'; startup = 'Windows ile başlat'; hotkey = 'Ctrl+Alt+Space ile aç'; on = 'Açık'; off = 'Kapalı'; show = 'Göster'
+    keys = "Ctrl+K|Proje ara (tüm sekmelerde)`nEnter  ·  Shift+Enter|Aç  ·  son konuşmaya devam et`nCtrl+Shift+Enter|Listedekilerin hepsini aç`nF2|Yeniden adlandır`nCtrl+P|Sabitle`nAlt+↑ / Alt+↓|Sırayı değiştir`nCtrl+Tab  ·  Ctrl+1…9|Sekme değiştir`nCtrl+T  ·  Ctrl+N  ·  Ctrl+O|Yeni sekme  ·  yeni proje  ·  klasör ekle`nCtrl+Alt+Space|Paneli her yerden aç"
+    trayShow = 'Claunchpad''i göster'; quit = 'Çıkış'; logoTip = 'Logo değiştir (tıkla ya da görsel sürükle)'; dirty = 'kaydedilmemiş değişiklik var' }
   en = @{ projDir = 'projects'; noDir = 'Folder not found: {0}'; exists = 'A folder with the same name already exists: {0}'; already = 'Already exists: {0}'
     installed = 'Added "Claunchpad" to the desktop.'; noClaude = 'Warning: claude not found. Install Claude Code first: https://claude.com/claude-code'
-    hint = 'Double-click: open   ·   Right-click: options   ·   Drop a folder: add'; add = '+  Add folder'; root = 'Projects folder'; new = 'New project'
+    hint = 'Drag: reorder   ·   F2: rename   ·   Right-click: options'; add = 'Add folder'; root = 'Projects folder'; new = 'New project'
     missing = 'Not found · right-click > Relink'; folder = 'Folder'; oops = 'Oops'
     mOpen = 'Open Claude'; mCont = 'Continue last conversation'; mPick = 'Pick an older conversation'; mExp = 'Open folder'; mCode = 'Open in VS Code'
     mCopy = 'Copy path'; mRen = 'Rename'; newName = 'New name:'; mLogo = 'Choose logo'; image = 'Image'; mLetter = 'Back to initial'
     mMove = 'Move…'; moveTo = 'Where should ''{0}'' go? (moved inside)'; mRel = 'Relink…'; relTo = 'New location of ''{0}'''
     mDel = 'Delete shortcut'; delAsk = 'Delete the ''{0}'' shortcut? (the folder is not touched)'; del = 'Delete'; pickAdd = 'Folder to open with Claude'
     newAsk = 'Name of the new folder under {0}:'; settings = 'Settings'; language = 'Language'
-    openMode = 'Double-click and Claude ▶'; newConv = 'Start a new conversation'; contConv = 'Continue last conversation'
+    openMode = 'Double-click and Enter'; newConv = 'Start a new conversation'; contConv = 'Continue last conversation'
     projDesc = 'New projects are created here; folder pickers start here.'; change = 'Change…'; showIntro = 'Show welcome screen'
     introDesc = "Open any project in Claude Code with one click.`nNo more cd-ing around in the terminal."
-    introF1 = 'Claude ▶   A terminal ready in your project folder'; introF2 = '↻   Pick up your last conversation'; introF3 = '⌂   Your projects on the desktop, with their logos'
+    introF1 = 'A Claude terminal ready in your project folder'; introF2 = 'Pick up your last conversation'; introF3 = 'Open it from anywhere with Ctrl+Alt+Space'
     start = 'Get started  →'; emptyTitle = 'No projects yet'; emptyDesc = "Add a folder you want to open with Claude,`nor drag one onto this window."
     addFirst = '+  Add your first project'; createNew = 'Start a new project'; ok = 'OK'; cancel = 'Cancel'
     test = 'Test'; noTest = 'No running localhost server or .html file found. Start the server first (e.g. npm run dev).'
     mAlt = 'Move to tab'; accName = 'Tab name:'; acc = 'Tab {0}'; tabTip = 'Right-click: name and Claude account  ·  Drop a project here: move'
     newTab = 'New tab (uses the default Claude account; right-click to change)'; tabAcc = 'Claude account'
-    accMain = 'Default account  (~\.claude)'; accSep = 'Separate account  (~\.claude-{0})'; accNew = 'New separate account (asks you to log in on first use)' }
+    accMain = 'Default account  (~\.claude)'; accSep = 'Separate account  (~\.claude-{0})'; accNew = 'New separate account (asks you to log in on first use)'; more = 'More options'
+    tabsCap = 'TABS'; newTabS = 'New tab'; search = 'Search projects…   (Ctrl+K)'; openAll = 'Open all'; openAllAsk = 'Open {0} projects at once?'
+    sortNames = 'Manual|Recent|Name'; ago = 'now|{0}m|{0}h|{0}d|{0}w'; results = 'Search results'
+    noRes = 'No matching projects'; noResDesc = 'Searched all tabs.  Press Esc to clear.'
+    mPin = 'Pin to top'; mUnpin = 'Unpin'; mLaunch = 'Launch settings…'; mColor = 'Color'; colTab = 'Use the tab color'; colCustom = 'Custom color…'
+    colNames = 'Orange|Purple|Blue|Green|Gold|Pink|Teal|Red|Lime|Slate'; tDel = 'Delete tab (if empty)'; tOpen = 'Open every project in this tab'
+    launchTitle = 'Launch settings: {0}'; lMode = 'Double-click and Enter'; lDefault = 'Global'; lNew = 'New'; lCont = 'Continue'; lPick = 'Pick'
+    lArgs = 'Extra claude arguments  (e.g. --model opus)'; lEnv = 'Environment variables  (NAME=value per line)'; lNote = 'The desktop shortcut uses these settings too.'
+    secLook = 'APPEARANCE'; secBeh = 'BEHAVIOR'; secGen = 'GENERAL'; secKeys = 'KEYBOARD'
+    theme = 'Theme'; thDark = 'Dark'; thGraphite = 'Graphite'; thLight = 'Light'; accentLbl = 'Accent color'; density = 'Density'; dComfy = 'Comfortable'; dCompact = 'Compact'
+    fontSize = 'Text size'; fsS = 'Small'; fsM = 'Normal'; fsL = 'Large'; sortLbl = 'Sort'
+    trayLbl = 'Keep running in the tray'; startup = 'Start with Windows'; hotkey = 'Open with Ctrl+Alt+Space'; on = 'On'; off = 'Off'; show = 'Show'
+    keys = "Ctrl+K|Search projects (all tabs)`nEnter  ·  Shift+Enter|Open  ·  continue last conversation`nCtrl+Shift+Enter|Open everything in the list`nF2|Rename`nCtrl+P|Pin`nAlt+↑ / Alt+↓|Reorder`nCtrl+Tab  ·  Ctrl+1…9|Switch tab`nCtrl+T  ·  Ctrl+N  ·  Ctrl+O|New tab  ·  new project  ·  add folder`nCtrl+Alt+Space|Open the panel from anywhere"
+    trayShow = 'Show Claunchpad'; quit = 'Quit'; logoTip = 'Change logo (click or drop an image)'; dirty = 'uncommitted changes' }
 }[$lang]
 
 # ayarlardan; yoksa mevcut projeler\ klasörü (dil değişse de korunur), o da yoksa dile göre
@@ -86,8 +113,18 @@ function Get-TabAcc([int]$t) { $v = Get-Pref "TabAcc$($t + 1)"; if ($null -ne $v
 $tabNames = @(foreach ($i in 1..$tabCount) { $v = Get-Pref "Acc$i"; if ($v) { $v } else { $L.acc -f $i } })
 $curTab = [Math]::Min([int](Get-Pref TabAlt), $tabCount - 1)
 # sekme renkleri: ana hesap turuncu, ikinci mor, sonrakiler sırayla
-$tabCols = @(@(217, 119, 87), @(150, 105, 230), @(70, 140, 220), @(70, 170, 120), @(210, 160, 60), @(210, 90, 150)) | ForEach-Object { [Drawing.Color]::FromArgb($_[0], $_[1], $_[2]) }
-function Get-TabCol([int]$a, [double]$k = 1) { $c = $tabCols[$a % $tabCols.Count]; [Drawing.Color]::FromArgb($c.R * $k, $c.G * $k, $c.B * $k) }
+$tabCols = @(@(217, 119, 87), @(150, 105, 230), @(70, 140, 220), @(70, 170, 120), @(210, 160, 60), @(210, 90, 150), @(40, 170, 170), @(220, 80, 80), @(150, 190, 70), @(125, 135, 155)) | ForEach-Object { [Drawing.Color]::FromArgb($_[0], $_[1], $_[2]) }
+function Remove-Pref([string]$n) { Remove-ItemProperty -LiteralPath $regKey -Name $n -ErrorAction SilentlyContinue }
+function ConvertTo-Hex($c) { '#{0:X2}{1:X2}{2:X2}' -f $c.R, $c.G, $c.B }
+function ConvertFrom-Hex([string]$h) { if ($h -match '^#[0-9A-Fa-f]{6}$') { [Drawing.ColorTranslator]::FromHtml($h) } }
+# sekme rengi: ayarda seçildiyse o (TabColorN), yoksa paletten sırayla. Çizimde sık çağrılır, önbellekli
+$colCache = @{}
+function Get-TabCol([int]$a) {
+    if (-not $colCache.ContainsKey($a)) { $c = ConvertFrom-Hex (Get-Pref "TabColor$($a + 1)"); $colCache[$a] = $(if ($c) { $c } else { $tabCols[$a % $tabCols.Count] }) }
+    $colCache[$a]
+}
+# proje rengi (Windows Terminal sekmesi): projeye özel seçildiyse o, yoksa sekmenin rengi
+function Get-ItemCol([string]$name, [int]$tab) { $c = ConvertFrom-Hex (Get-Pref "Color:$name"); if ($c) { $c } else { Get-TabCol $tab } }
 $shell    = New-Object -ComObject WScript.Shell
 $shellApp = New-Object -ComObject Shell.Application   # WScript.Shell yolları ANSI okur/yazar (ı → i); klasör yolu bununla
 $null = New-Item -ItemType Directory -Force $iconDir
@@ -152,6 +189,11 @@ function New-RoundRect([float]$x, [float]$y, [float]$s, [float]$r) {
     $gp.CloseFigure(); $gp
 }
 
+# "<ad>-<sayı>.ico": yalnız bu projenin ikonları ("web" silinirken "web-app" ikonları kalsın)
+function Remove-ProjectIcons([string]$name) {
+    Get-ChildItem -LiteralPath $iconDir -Filter "$name-*.ico" | Where-Object { $_.BaseName -match "^$([regex]::Escape($name))-\d+$" } | Remove-Item
+}
+
 # Claude ikonu + sağ altta proje rozeti (logo varsa logo, yoksa beyaz baş harf)
 function New-ProjectIcon([string]$dir, [string]$name, [int]$tab) {
     $bmp = Get-ClaudeBitmap
@@ -183,7 +225,7 @@ function New-ProjectIcon([string]$dir, [string]$name, [int]$tab) {
         $g.DrawString($name.Substring(0, 1).ToUpper(), $font, [Drawing.Brushes]::White, (New-Object Drawing.RectangleF $x, ($x + 4), $s, $s), $fmt)
     }
     $g.Dispose()
-    Get-ChildItem -LiteralPath $iconDir -Filter "$name-*.ico" | Remove-Item
+    Remove-ProjectIcons $name
     $ico = Join-Path $iconDir ("$name-" + [DateTime]::Now.Ticks + '.ico')   # yeni ad = Explorer ikon önbelleği yenilenir
     Save-Ico $bmp $ico; $bmp.Dispose()
     $ico
@@ -202,8 +244,17 @@ function Get-Items {
         $acc = $(if ($k.Arguments -match "CLAUDE_CONFIG_DIR='[^']*\\\.claude-(\d+)'") { [int]$Matches[1] - 1 } else { 0 })
         $tab = $(if ($k.Arguments -match "CLAUNCHPAD_TAB='(\d+)'") { [int]$Matches[1] } else { $acc })   # eski kısayollar: sekme = hesap
         [pscustomobject]@{ Name = $_.BaseName.Substring(9); Dir = $dir; Lnk = $_.FullName; Acc = $acc; Tab = $tab
-                           Icon = ($l.IconLocation -split ',')[0]; Exists = (Test-Path -LiteralPath $dir) }
+                           Icon = ($l.IconLocation -split ',')[0]; Exists = (Test-Path -LiteralPath $dir); Col = (Get-ItemCol $_.BaseName.Substring(9) $tab) }
     }
+}
+
+# proje başına başlatma ayarı: Mode ('' | --continue | --resume), ek claude argümanları, ortam değişkenleri (satır başına AD=değer)
+function Get-Launch([string]$name) { @{ Mode = [string](Get-Pref "Mode:$name"); Args = [string](Get-Pref "Args:$name"); Env = [string](Get-Pref "Env:$name") } }
+function Get-ClaudeCmd([string]$name, [int]$acc, [int]$tab, [string]$flags) {
+    $ln = Get-Launch $name
+    $envs = foreach ($kv in $ln.Env -split '\r?\n') { if ($kv -match '^\s*([A-Za-z_]\w*)\s*=(.*)$') { "`$env:$($Matches[1])='$($Matches[2].Trim() -replace '"', '' -replace "'", "''")'; " } }
+    # komut "-Command `"...`"" içinde gider: çift tırnak kırar
+    ("`$host.UI.RawUI.WindowTitle='$name'; $(Get-EnvPrefix $acc $tab)$(-join $envs)claude $flags $($ln.Args -replace '"', "'")").TrimEnd()
 }
 
 # CLAUDE_CODE_DISABLE_TERMINAL_TITLE: claude terminal başlığını değiştirmesin, sekme proje adıyla kalsın
@@ -224,7 +275,7 @@ function Set-Shortcut([string]$dir, [string]$name, [int]$tab) {
     $l.Save()
     Move-Item -LiteralPath $tmp -Destination $path -Force
     $k = Get-Link $path   # Türkçe karakterli yol/ad için Unicode yaz
-    $k.Arguments = "-NoExit -Command `"`$host.UI.RawUI.WindowTitle='$name'; $(Get-EnvPrefix $acc $tab)claude`""
+    $k.Arguments = "-NoExit -Command `"$(Get-ClaudeCmd $name $acc $tab (Get-Launch $name).Mode)`""
     $k.WorkingDirectory = $dir; $k.Description = $dir; $k.Save()
 }
 
@@ -298,17 +349,59 @@ function Find-Moved([string]$old) {
     if ($hits.Count -eq 1) { $hits[0] }
 }
 
-function Start-Claude([string]$dir, [string]$name, [string]$flags, [int]$acc, [int]$tab) {
-    $name = $name -replace "['`"\\/:*?<>|;]", ''
-    $cmd = "`$host.UI.RawUI.WindowTitle='$name'; $(Get-EnvPrefix $acc $tab)claude $flags"
-    if (Get-Command wt.exe -ErrorAction SilentlyContinue) {
-        # Windows Terminal: açık pencereye yeni sekme, proje adı ve sekme rengiyle; uygulamalar başlığı değiştiremez. wt'de ; komut ayırıcı -> \;
-        $c = Get-TabCol $tab; $hex = '#{0:X2}{1:X2}{2:X2}' -f $c.R, $c.G, $c.B
-        Start-Process wt.exe -ArgumentList ("-w 0 new-tab --title `"$name`" --tabColor $hex --suppressApplicationTitle -d `"$dir`" powershell.exe -NoExit -Command `"$cmd`"" -replace ';', '\;')
-        return
+function Start-Claude([string]$dir, [string]$name, [string]$flags, [int]$acc, [int]$tab, $col) {
+    Start-Claudes @([pscustomobject]@{ Dir = $dir; Name = $name; Flags = $flags; Acc = $acc; Tab = $tab; Col = $col })
+}
+# birden çok proje: Windows Terminal'de tek komutla, aynı pencerede sırayla sekme (ayrı ayrı başlatınca pencereler karışıyor)
+function Start-Claudes($items) {
+    $wt = [bool](Get-Command wt.exe -ErrorAction SilentlyContinue); $parts = @()
+    foreach ($p in $items) {
+        $title = $p.Name -replace "['`"\\/:*?<>|;]", ''
+        $cmd = Get-ClaudeCmd $p.Name $p.Acc $p.Tab $p.Flags
+        if ($wt) {
+            # proje adı ve rengiyle; uygulamalar başlığı değiştiremez. wt'de ; komut ayırıcı -> \;
+            $hex = ConvertTo-Hex $(if ($p.Col) { $p.Col } else { Get-ItemCol $p.Name $p.Tab })
+            $parts += "new-tab --title `"$title`" --tabColor $hex --suppressApplicationTitle -d `"$($p.Dir)`" powershell.exe -NoExit -Command `"$cmd`"" -replace ';', '\;'
+        } else {
+            # "start <başlık>" ile aç: doğrudan powershell.exe başlatılırsa Windows HKCU\Console'daki mavi PowerShell temasını uygular
+            Start-Process cmd.exe -WorkingDirectory $p.Dir -WindowStyle Hidden -ArgumentList "/c start `"$title`" powershell.exe -NoExit -Command `"$cmd`""
+        }
     }
-    # "start <başlık>" ile aç: doğrudan powershell.exe başlatılırsa Windows HKCU\Console'daki mavi PowerShell temasını uygular
-    Start-Process cmd.exe -WorkingDirectory $dir -WindowStyle Hidden -ArgumentList "/c start `"$name`" powershell.exe -NoExit -Command `"$cmd`""
+    if ($parts) { Start-Process wt.exe -ArgumentList ('-w 0 ' + ($parts -join ' ; ')) }
+}
+
+# yeniden adlandır: önce yeni kısayol, sonra eskisini sil; logo, ayarlar, sabitleme ve sıra yeni ada taşınır
+function Rename-Project($it, [string]$new) {
+    $new = $new.Trim() -replace "['`"\\/:*?<>|]", ''
+    if (-not $new -or $new -ceq $it.Name) { return }
+    if ($new -ne $it.Name -and (Get-Lnks | Where-Object { $_.BaseName -eq "Claude - $new" })) { throw ($L.already -f $new) }
+    foreach ($s in '-logo.png', '-nologo') { $p = Join-Path $iconDir "$($it.Name)$s"; if (Test-Path -LiteralPath $p) { Move-Item -LiteralPath $p (Join-Path $iconDir "$new$s") -Force } }
+    foreach ($k in 'Mode', 'Args', 'Env', 'Color') { $v = Get-Pref "${k}:$($it.Name)"; if ($null -ne $v) { Set-Pref "${k}:$new" $v; Remove-Pref "${k}:$($it.Name)" } }
+    foreach ($k in 'Pins', 'Order') { $v = Get-Pref $k; if ($v) { Set-Pref $k ((@($v -split "`n") | ForEach-Object { if ($_ -eq $it.Name) { $new } else { $_ } }) -join "`n") } }
+    $tmp = "$($it.Lnk).old"; Move-Item -LiteralPath $it.Lnk $tmp   # büyük/küçük harf değişiminde aynı dosya
+    try { Set-Shortcut $it.Dir $new $it.Tab } catch { Move-Item -LiteralPath $tmp $it.Lnk; throw }
+    Remove-Item -LiteralPath $tmp; if ($new -ne $it.Name) { Remove-ProjectIcons $it.Name }
+}
+function Set-Logo($it, [string]$file) {
+    Copy-Item -LiteralPath $file (Join-Path $iconDir "$($it.Name)-logo.png") -Force
+    Remove-Item -LiteralPath (Join-Path $iconDir "$($it.Name)-nologo") -ErrorAction SilentlyContinue; Set-Shortcut $it.Dir $it.Name $it.Tab
+}
+
+# git dalı: yalnız .git\HEAD okunur (git gerekmez); worktree'lerde .git bir dosyadır
+function Get-GitBranch([string]$dir) {
+    $g = Join-Path $dir '.git'
+    if (Test-Path -LiteralPath $g -PathType Leaf) {
+        if ([IO.File]::ReadAllText($g) -match 'gitdir:\s*(.+)') { $g = $Matches[1].Trim(); if (-not [IO.Path]::IsPathRooted($g)) { $g = Join-Path $dir $g } }
+    }
+    $h = Join-Path $g 'HEAD'; if (-not (Test-Path -LiteralPath $h -PathType Leaf)) { return }
+    $t = [IO.File]::ReadAllText($h).Trim()
+    if ($t -match '^ref: refs/heads/(.+)$') { $Matches[1] } elseif ($t.Length -ge 7) { $t.Substring(0, 7) }
+}
+# son kullanım: Claude'un bu proje için yazdığı en yeni konuşma dosyası (masaüstü kısayolundan açılanlar da sayılır)
+function Get-LastUsed([string]$dir, [int]$acc) {
+    $d = Join-Path (Get-AccDir $acc) ('projects\' + (Encode-ClaudePath $dir))
+    if (-not [IO.Directory]::Exists($d)) { return [DateTime]::MinValue }
+    $m = [DateTime]::MinValue; foreach ($x in [IO.Directory]::GetFiles($d, '*.jsonl')) { $t = [IO.File]::GetLastWriteTime($x); if ($t -gt $m) { $m = $t } }; $m
 }
 
 # Test: projenin klasöründen çalışan bir sürecin dinlediği localhost portu, yoksa en sığdaki index.html (3 kat alta kadar) / kökteki ilk .html
@@ -368,12 +461,12 @@ function Start-StaticServer([string]$file) {
 
 if ($Install) {
     Remove-Item -LiteralPath (Join-Path $desk 'Claude Kisayol Paneli.lnk') -ErrorAction SilentlyContinue   # eski adı
-    $l = $shell.CreateShortcut((Join-Path $desk 'Claunchpad.lnk'))
-    $l.TargetPath = 'powershell.exe'
-    $l.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`""
-    $l.WorkingDirectory = $PSScriptRoot
-    if ($claudeExe) { $l.IconLocation = "$claudeExe,0" }
-    $l.Save()
+    $lnk = $shell.CreateShortcut((Join-Path $desk 'Claunchpad.lnk'))
+    $lnk.TargetPath = 'powershell.exe'
+    $lnk.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+    $lnk.WorkingDirectory = $PSScriptRoot
+    if ($claudeExe) { $lnk.IconLocation = "$claudeExe,0" }
+    $lnk.Save()
     Write-Host $L.installed
     if (-not $claudeExe) { Write-Host $L.noClaude -ForegroundColor Yellow }
     return
@@ -381,337 +474,934 @@ if ($Install) {
 
 if ($NoUI) { return }
 
-# ---------- arayüz ----------
-$bg = [Drawing.Color]::FromArgb(31, 30, 29); $card = [Drawing.Color]::FromArgb(42, 41, 38); $sel = [Drawing.Color]::FromArgb(58, 52, 47)
-$fg = [Drawing.Color]::FromArgb(240, 238, 230); $muted = [Drawing.Color]::FromArgb(150, 146, 136)
-$accent = [Drawing.Color]::FromArgb(217, 119, 87); $bad = [Drawing.Color]::FromArgb(235, 110, 100)
-$fTitle = New-Object Drawing.Font 'Segoe UI Semibold', 12.5
-$fPath  = New-Object Drawing.Font 'Segoe UI', 8.75
-$icons = @{}
+# ---------- arayüz (V2) ----------
+# tek örnek: ikinci açılış ilkini öne getirir (Ctrl+Alt+Space ve tepsi için)
+$instName = 'Claunchpad-' + ($regKey -replace '\W', '')
+$mutex = New-Object Threading.Mutex $false, $instName
+$showEvt = New-Object Threading.EventWaitHandle $false, 'AutoReset', "$instName-show"
+$quitEvt = New-Object Threading.EventWaitHandle $false, 'AutoReset', "$instName-quit"   # yeniden başlatma: yeni pencere açılınca eskisi kapanır
+try { $own = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $own = $true }
+if (-not $own) { [void]$showEvt.Set(); return }
 
-$f = New-Object Windows.Forms.Form -Property @{ Text = 'Claunchpad'; ClientSize = '460,620'; StartPosition = 'CenterScreen'   # düzen 460'a göre; açılışta 520'ye genişler
-    BackColor = $bg; ForeColor = $fg; Font = $fPath; AllowDrop = $true; MinimumSize = '380,360' }
+# çizim yardımcıları + kontroller C#'ta: her karede PowerShell'de çizmek yavaş kalırdı
+if (-not ('ClButton' -as [type])) {
+    Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+using System; using System.Drawing; using System.Drawing.Drawing2D; using System.Windows.Forms; using System.Runtime.InteropServices;
+public static class ClUI {
+  public static GraphicsPath Round(RectangleF r, float rad) {
+    var p = new GraphicsPath(); float d = Math.Min(rad * 2, Math.Min(r.Width, r.Height));
+    if (d <= 0) { p.AddRectangle(r); return p; }
+    p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+    p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure(); return p;
+  }
+  public static Color Mix(Color a, Color b, float t) { return Color.FromArgb(255, (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t)); }
+  public static Color Alpha(Color c, int a) { return Color.FromArgb(Math.Max(0, Math.Min(255, a)), c.R, c.G, c.B); }
+  public static void Fill(Graphics g, RectangleF r, float rad, Color c) {
+    if (c.IsEmpty || c.A == 0 || r.Width <= 0 || r.Height <= 0) return;
+    using (var p = Round(r, rad)) using (var b = new SolidBrush(c)) g.FillPath(b, p);
+  }
+  public static void Line(Graphics g, RectangleF r, float rad, Color c, float w) {
+    if (c.IsEmpty || c.A == 0 || r.Width <= 0 || r.Height <= 0) return;
+    using (var p = Round(r, rad)) using (var pen = new Pen(c, w)) g.DrawPath(pen, p);
+  }
+  public static void Text(Graphics g, string s, Font f, RectangleF r, Color c, TextFormatFlags extra) {
+    TextRenderer.DrawText(g, s, f, Rectangle.Round(r), c, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | extra);
+  }
+  public static int Width(string s, Font f) { return TextRenderer.MeasureText(s, f, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l);
+  [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string id);
+  [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int pid);   // yeniden başlatılan panel öne gelebilsin
+  public static void DarkScroll(Control c) { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); }   // koyu kaydırma çubuğu
+  public static void Cue(TextBox t, string s) { SendMessage(t.Handle, 0x1501, (IntPtr)1, s); }   // boşken soluk ipucu metni
+  // ikonun bir parçasını kare, yumuşak köşeli küçük görsele çevir
+  public static Bitmap Tile(Bitmap src, Rectangle part, int size, float rad) {
+    var tmp = new Bitmap(size, size);
+    using (var g = Graphics.FromImage(tmp)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(src, new Rectangle(0, 0, size, size), part, GraphicsUnit.Pixel); }
+    var o = new Bitmap(size, size);
+    using (var g = Graphics.FromImage(o)) using (var tb = new TextureBrush(tmp)) using (var p = Round(new RectangleF(0, 0, size, size), rad)) { g.SmoothingMode = SmoothingMode.AntiAlias; g.FillPath(tb, p); }
+    tmp.Dispose(); return o;
+  }
+  public static Bitmap Dot(Color c, int s) {
+    var b = new Bitmap(s, s); using (var g = Graphics.FromImage(b)) using (var br = new SolidBrush(c)) { g.SmoothingMode = SmoothingMode.AntiAlias; g.FillEllipse(br, 1, 1, s - 2, s - 2); } return b;
+  }
+}
+// düz düğme: Bg dolgu, BgHover üstüne gelince, Line kenar, Glyph = Segoe MDL2 simgesi (metnin solunda)
+public class ClButton : Button {
+  public static Font GlyphFont = new Font("Segoe MDL2 Assets", 9f);
+  public Color Bg { get; set; } public Color BgHover { get; set; } public Color Line { get; set; } public Color Ring { get; set; }
+  public float LineWidth { get; set; } public string Glyph { get; set; } public int Radius { get; set; }
+  bool hover, down;
+  public ClButton() {
+    SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+    FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0; Cursor = Cursors.Hand; Radius = 8; LineWidth = 1; Glyph = "";
+    Bg = BgHover = Line = Ring = Color.Empty;
+  }
+  protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+  protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+  protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { down = true; Invalidate(); } base.OnMouseDown(e); }
+  protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+  protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+  protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+  protected override void OnPaintBackground(PaintEventArgs e) { e.Graphics.Clear(Parent != null ? Parent.BackColor : BackColor); }
+  protected override void OnPaint(PaintEventArgs e) {
+    var g = e.Graphics; g.Clear(Parent != null ? Parent.BackColor : BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
+    Color b = hover && !BgHover.IsEmpty ? BgHover : Bg;
+    if (down && !b.IsEmpty) b = ClUI.Mix(b, Color.Black, 0.12f);
+    ClUI.Fill(g, new RectangleF(0, 0, Width - 1, Height - 1), Radius, b);
+    if (!Line.IsEmpty) { float w = LineWidth; ClUI.Line(g, new RectangleF(w / 2, w / 2, Width - 1 - w, Height - 1 - w), Radius, Line, w); }
+    if (Focused && ShowFocusCues && !Ring.IsEmpty) ClUI.Line(g, new RectangleF(1, 1, Width - 3, Height - 3), Radius - 1, Ring, 1.5f);
+    var fc = Enabled ? ForeColor : ClUI.Mix(ForeColor, Parent != null ? Parent.BackColor : BackColor, 0.6f);   // GDI metni saydamlık tanımıyor
+    var fl = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter;
+    int gw = Glyph.Length > 0 ? ClUI.Width(Glyph, GlyphFont) : 0, tw = Text.Length > 0 ? ClUI.Width(Text, Font) : 0;
+    int gap = gw > 0 && tw > 0 ? 8 : 0; tw = Math.Min(tw, Width - gw - gap - 12); int x = (Width - gw - gap - tw) / 2;
+    if (gw > 0) TextRenderer.DrawText(g, Glyph, GlyphFont, new Rectangle(x, 1, gw, Height), fc, fl);
+    if (tw > 0) TextRenderer.DrawText(g, Text, Font, new Rectangle(x + gw + gap, 0, tw, Height), fc, fl | TextFormatFlags.EndEllipsis);
+  }
+}
+// kendi çizdiğimiz alanlar (kenar çubuğu, liste): çift tampon, ok tuşları KeyDown'a gelir
+public class ClCanvas : Control {
+  public ClCanvas() {
+    SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+    TabStop = true;
+  }
+  protected override void OnPaintBackground(PaintEventArgs e) { e.Graphics.Clear(BackColor); }
+  protected override bool IsInputKey(Keys k) {
+    Keys c = k & Keys.KeyCode;
+    if (c == Keys.Up || c == Keys.Down || c == Keys.Left || c == Keys.Right || c == Keys.Home || c == Keys.End || c == Keys.PageUp || c == Keys.PageDown || c == Keys.Enter || c == Keys.Escape) return true;
+    if (c == Keys.Tab && (k & Keys.Control) == Keys.Control) return true;
+    return base.IsInputKey(k);
+  }
+  protected override void OnMouseDown(MouseEventArgs e) { Focus(); base.OnMouseDown(e); }
+  protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+  protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+}
+// menü renkleri temadan
+public class ClColors : ProfessionalColorTable {
+  public static Color B = Color.FromArgb(31, 31, 35), H = Color.FromArgb(48, 48, 54), L = Color.FromArgb(52, 52, 58), Fg = Color.White, Muted = Color.Gray;
+  public override Color ToolStripDropDownBackground { get { return B; } }
+  public override Color ImageMarginGradientBegin { get { return B; } }
+  public override Color ImageMarginGradientMiddle { get { return B; } }
+  public override Color ImageMarginGradientEnd { get { return B; } }
+  public override Color MenuBorder { get { return L; } }
+  public override Color MenuItemBorder { get { return H; } }
+  public override Color MenuItemSelected { get { return H; } }
+  public override Color MenuItemSelectedGradientBegin { get { return H; } }
+  public override Color MenuItemSelectedGradientEnd { get { return H; } }
+  public override Color MenuItemPressedGradientBegin { get { return H; } }
+  public override Color MenuItemPressedGradientEnd { get { return H; } }
+  public override Color CheckBackground { get { return H; } }
+  public override Color CheckSelectedBackground { get { return H; } }
+  public override Color CheckPressedBackground { get { return H; } }
+  public override Color SeparatorDark { get { return L; } }
+  public override Color SeparatorLight { get { return B; } }
+}
+public class ClRenderer : ToolStripProfessionalRenderer {
+  public ClRenderer() : base(new ClColors()) { RoundedEdges = false; }
+  protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { e.TextColor = e.Item.Enabled ? ClColors.Fg : ClColors.Muted; base.OnRenderItemText(e); }
+  protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = ClColors.Muted; base.OnRenderArrow(e); }
+}
+// genel kısayol (Ctrl+Alt+Space): pencere gizliyken de çalışır
+public class ClHotkey : NativeWindow {
+  [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
+  [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+  public event EventHandler Pressed; public bool Ok;
+  public ClHotkey(uint mod, uint vk) { CreateHandle(new CreateParams()); Ok = RegisterHotKey(Handle, 1, mod, vk); }
+  protected override void WndProc(ref Message m) { if (m.Msg == 0x0312 && Pressed != null) Pressed(this, EventArgs.Empty); base.WndProc(ref m); }
+  public void Release() { UnregisterHotKey(Handle, 1); DestroyHandle(); }
+}
+'@
+}
+[Windows.Forms.Application]::EnableVisualStyles()
+
+# ---------- tema ----------
+# düz: koyu / grafit / açık zemin + tek vurgu rengi. Tema, renk, yoğunluk, yazı boyutu değişince panel yeniden başlar
+$themes = @{
+    dark     = @{ bg = 22, 22, 25;    side = 17, 17, 19;    hover = 31, 31, 35;    sel = 37, 37, 42;    line = 42, 42, 48;    field = 30, 30, 34;    fg = 236, 236, 240; muted = 134, 134, 145; dark = 1 }
+    graphite = @{ bg = 40, 41, 45;    side = 33, 34, 38;    hover = 49, 50, 55;    sel = 56, 57, 63;    line = 60, 61, 68;    field = 48, 49, 54;    fg = 236, 236, 240; muted = 156, 157, 166; dark = 1 }
+    light    = @{ bg = 252, 252, 252; side = 244, 244, 246; hover = 238, 238, 241; sel = 230, 230, 235; line = 226, 226, 231; field = 245, 245, 247; fg = 28, 28, 32;    muted = 110, 110, 120; dark = 0 }
+}
+$accents = @(@(236, 120, 70), @(217, 119, 87), @(232, 165, 50), @(60, 175, 120), @(70, 140, 230), @(150, 110, 235), @(225, 90, 150)) | ForEach-Object { [Drawing.Color]::FromArgb($_[0], $_[1], $_[2]) }
+$themeName = [string](Get-Pref Theme); if (-not $themes[$themeName]) { $themeName = 'dark' }
+$pal = @{}; foreach ($k in $themes[$themeName].Keys) { $v = $themes[$themeName][$k]; $pal[$k] = $(if ($v -is [array]) { [Drawing.Color]::FromArgb($v[0], $v[1], $v[2]) } else { $v }) }
+$accent = ConvertFrom-Hex (Get-Pref Accent); if (-not $accent) { $accent = $accents[0] }
+$white = [Drawing.Color]::White; $none = [Drawing.Color]::Empty
+$fsKey = [string](Get-Pref FontSize); $scale = $(switch ($fsKey) { 's' { 0.92 } 'l' { 1.12 } default { 1.0 } })
+$compact = (Get-Pref Density) -eq 'compact'
+function New-Font([float]$size, [string]$face = 'Segoe UI') { New-Object Drawing.Font $face, ($size * $scale) }
+$fTitle = New-Font 15 'Segoe UI Semibold'; $fBig = New-Font 24 'Segoe UI Semibold'; $fBrand = New-Font 11.5 'Segoe UI Semibold'
+$fName  = New-Font 10 'Segoe UI Semibold'; $fSub = New-Font 8.5; $fSide = New-Font 9.5; $fSideB = New-Font 9.5 'Segoe UI Semibold'
+$fCap   = New-Font 7.5 'Segoe UI Semibold'; $fBtn = New-Font 9 'Segoe UI Semibold'; $fMenu = New-Object Drawing.Font 'Segoe UI', 9.5
+$fIco   = New-Font 9.5 'Segoe MDL2 Assets'; $fIcoS = New-Font 8 'Segoe MDL2 Assets'; $fIcoB = New-Font 14 'Segoe MDL2 Assets'
+[ClButton]::GlyphFont = New-Font 9 'Segoe MDL2 Assets'
+$glyph = @{ add = [string][char]0xE710; more = [string][char]0xE712; gear = [string][char]0xE713; search = [string][char]0xE721; play = [string][char]0xE768
+            pin = [string][char]0xE840; sort = [string][char]0xE8CB; branch = [string][char]0xE8AB; hist = [string][char]0xE81C; key = [string][char]0xE765; folder = [string][char]0xE8B7; web = [string][char]0xE774 }
+$tfL = [Windows.Forms.TextFormatFlags]'EndEllipsis, NoPadding'; $tfR = [Windows.Forms.TextFormatFlags]'Right, NoPadding'; $tfC = [Windows.Forms.TextFormatFlags]'HorizontalCenter, EndEllipsis'
+$tfP = [Windows.Forms.TextFormatFlags]'PathEllipsis, NoPadding'
+$hand = [Windows.Forms.Cursors]::Hand; $arrow = [Windows.Forms.Cursors]::Default
+$rowH = [int]($(if ($compact) { 44 } else { 58 }) * $scale); $sideW = [int](228 * $scale); $mx = 28   # ana alan kenar boşluğu
+[ClColors]::B = $(if ($pal.dark) { $pal.field } else { $white }); [ClColors]::H = $pal.sel; [ClColors]::L = $pal.line; [ClColors]::Fg = $pal.fg; [ClColors]::Muted = $pal.muted
+[Windows.Forms.ToolStripManager]::Renderer = New-Object ClRenderer
+function RF([float]$x, [float]$y, [float]$w, [float]$h) { New-Object Drawing.RectangleF $x, $y, $w, $h }
+function Get-Cref($c) { $c.R + $c.G * 256 + $c.B * 65536 }
+# başlık çubuğu temayla aynı renkte (Windows 11)
+function Set-Title([IntPtr]$h) {
+    $v = [int]$pal.dark; [void][N]::DwmSetWindowAttribute($h, 20, [ref]$v, 4)
+    $c = Get-Cref $pal.side; [void][N]::DwmSetWindowAttribute($h, 35, [ref]$c, 4); $c = Get-Cref $pal.fg; [void][N]::DwmSetWindowAttribute($h, 36, [ref]$c, 4)
+}
+function Set-DoubleBuffer($c) { $c.GetType().GetProperty('DoubleBuffered', [Reflection.BindingFlags]'NonPublic,Instance').SetValue($c, $true, $null) }
+
+# ---------- pencere ----------
+$f = New-Object Windows.Forms.Form -Property @{ Text = 'Claunchpad'; ClientSize = '960,640'; StartPosition = 'CenterScreen'; BackColor = $pal.bg; ForeColor = $pal.fg
+    Font = $fSub; AllowDrop = $true; MinimumSize = '760,500'; KeyPreview = $true }
+Set-DoubleBuffer $f
 $app = Get-ClaudeBitmap; $f.Icon = [Drawing.Icon]::FromHandle($app.GetHicon())
-$f.Add_HandleCreated({ $v = 1; [void][N]::DwmSetWindowAttribute($f.Handle, 20, [ref]$v, 4) })   # koyu başlık çubuğu
+$f.Add_HandleCreated({ param($s) Set-Title $s.Handle })
+$b = [string](Get-Pref Bounds) -split ','   # son pencere yeri/boyutu; ekran dışındaysa ortala
+if ($b.Count -eq 4) { $r = New-Object Drawing.Rectangle ([int]$b[0]), ([int]$b[1]), ([int]$b[2]), ([int]$b[3])
+    if ([Windows.Forms.Screen]::AllScreens | Where-Object { $_.WorkingArea.IntersectsWith($r) }) { $f.StartPosition = 'Manual'; $f.Bounds = $r } }
+$tip = New-Object Windows.Forms.ToolTip
 
-$head = New-Object Windows.Forms.Label -Property @{ Text = 'Claunchpad'; Font = (New-Object Drawing.Font 'Segoe UI Semibold', 16); AutoSize = $true; Left = 18; Top = 16 }
-$hint = New-Object Windows.Forms.Label -Property @{ Text = $L.hint; ForeColor = $muted; AutoSize = $true; Left = 20; Top = 50 }
+function New-Btn($text, [int]$x, [int]$y, [int]$w, [int]$h = 34, $anchor = 'Top,Left', [string]$kind = 'default', [string]$gl = '') {
+    $b = New-Object ClButton -Property @{ Text = $text; Left = $x; Top = $y; Width = $w; Height = $h; Anchor = $anchor; Font = $fBtn; Glyph = $gl }
+    Set-BtnKind $b $kind; $b
+}
+function Set-BtnKind($b, [string]$kind) {
+    switch ($kind) {
+        'primary' { $b.Bg = $accent; $b.BgHover = [ClUI]::Mix($accent, $white, 0.12); $b.ForeColor = $white; $b.Line = $none; $b.Ring = $pal.fg }
+        'ghost'   { $b.Bg = $none; $b.BgHover = $pal.hover; $b.ForeColor = $pal.muted; $b.Line = $none; $b.Ring = $accent }
+        default   { $b.Bg = $pal.field; $b.BgHover = $pal.hover; $b.ForeColor = $pal.fg; $b.Line = $pal.line; $b.Ring = $accent }
+    }
+    $b.Invalidate()
+}
+function New-Text($text, $x, $y, $font = $fSide, $color = $pal.fg) {
+    New-Object Windows.Forms.Label -Property @{ Text = $text; Left = $x; Top = $y; AutoSize = $true; Font = $font; ForeColor = $color; BackColor = 'Transparent'; UseMnemonic = $false }
+}
+# yuvarlak köşeli giriş kutusu: çerçevesiz TextBox + kendi çizdiğimiz zemin (odaklanınca vurgu renginde kenar)
+function New-Input($parent, [int]$x, [int]$y, [int]$w, [int]$h, $anchor = 'Top,Left', [int]$pad = 12, [switch]$Multi) {
+    $p = New-Object Windows.Forms.Panel -Property @{ Left = $x; Top = $y; Width = $w; Height = $h; Anchor = $anchor; BackColor = $parent.BackColor }
+    Set-DoubleBuffer $p
+    $tb = New-Object Windows.Forms.TextBox -Property @{ BorderStyle = 'None'; BackColor = $pal.field; ForeColor = $pal.fg; Font = $fSide; Multiline = [bool]$Multi; Anchor = 'Top,Left,Right' }
+    if ($Multi) { $tb.SetBounds($pad, 9, $w - $pad - 10, $h - 18); $tb.ScrollBars = 'Vertical'; $tb.AcceptsReturn = $true } else { $tb.SetBounds($pad, [int](($h - $tb.PreferredHeight) / 2) + 1, $w - $pad - 12, 0) }
+    $p.Add_Paint({ param($s, $e) $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $t = $s.Controls[0]
+        [ClUI]::Fill($g, (RF 0 0 ($s.Width - 1) ($s.Height - 1)), 8, $pal.field)
+        [ClUI]::Line($g, (RF 0.5 0.5 ($s.Width - 2) ($s.Height - 2)), 8, $(if ($t.Focused) { $accent } else { $pal.line }), 1)
+        if ($s.Tag) { [ClUI]::Text($g, $s.Tag, $fIco, (RF 13 0 20 $s.Height), $pal.muted, 0) } })   # Tag: soldaki simge
+    $tb.Add_GotFocus({ param($s) $s.Parent.Invalidate() }); $tb.Add_LostFocus({ param($s) $s.Parent.Invalidate() })
+    $tb.Add_KeyDown({ param($s, $e) if ($e.Control -and $e.KeyCode -eq 'A') { $s.SelectAll(); $e.SuppressKeyPress = $true } })
+    $p.Controls.Add($tb); $parent.Controls.Add($p); $tb
+}
+# seçeneklerden biri seçili (vurgu renginde) düğme grubu
+function New-Choice($parent, [int]$x, [int]$y, [int]$w, $opts, $cur, [scriptblock]$pick) {
+    $grp = New-Object Collections.ArrayList; $bw = [int](($w - 4 * ($opts.Count - 1)) / $opts.Count)
+    foreach ($o in $opts) {
+        $b = New-Btn $o[1] $x $y $bw 32 'Top,Left' $(if ([string]$o[0] -eq [string]$cur) { 'primary' } else { 'default' })
+        $b.Tag = @{ v = $o[0]; grp = $grp; pick = $pick }
+        $b.Add_Click({ param($s) foreach ($m in $s.Tag.grp) { Set-BtnKind $m $(if ($m -eq $s) { 'primary' } else { 'default' }) }; & $s.Tag.pick $s.Tag.v })
+        [void]$grp.Add($b); $parent.Controls.Add($b); $x += $bw + 4
+    }
+}
 
-# kaydırma çubuğu açık renkli ve temalanamıyor -> çerçeveyle kesip gizle, tekerlek yine kaydırır
-$wrap = New-Object Windows.Forms.Panel -Property @{ Left = 14; Top = 118; Width = 432; Height = 432; Anchor = 'Top,Bottom,Left,Right' }
-$sbw = [Windows.Forms.SystemInformation]::VerticalScrollBarWidth
-$list = New-Object Windows.Forms.ListBox -Property @{ Left = 0; Top = 0; Width = (432 + $sbw); Height = 432; Anchor = 'Top,Bottom,Left,Right'
-    DrawMode = 'OwnerDrawFixed'; ItemHeight = 66; BorderStyle = 'None'; BackColor = $bg; IntegralHeight = $false }
-$wrap.Controls.Add($list)
+# ---------- durum ----------
+$rows = @(); $allRows = @(); $tabCounts = @{}; $sel = -1; $scroll = 0; $query = ''
+$hover = @{ i = -1; part = '' }; $press = $null; $sbDrag = $null; $dropRow = -1; $dropTab = -1
+$drag = @{ on = $false; i = -1; x = 0; y = 0; off = 0; ins = -1; tab = 0 }      # proje sürükleme: sıra ya da sekme
+$tdrag = @{ on = $false; id = -1; ins = -1; y0 = 0 }; $tpress = $null           # sekme sürükleme: sıra
+$sideHover = -2; $menuTab = 0; $icons = @{}; $launched = @{}; $lastRefresh = [DateTime]::MinValue; $quitting = $false
+$trayOn = (Get-Pref Tray) -eq '1' -or $Tray; $hotkeyOn = (Get-Pref Hotkey) -ne '0'
+$sortMode = [string](Get-Pref Sort); if ($sortMode -notin 'manual', 'recent', 'name') { $sortMode = 'manual' }
+$order0 = @(([string](Get-Pref TabOrder)) -split ',' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ } | Where-Object { $_ -lt $tabCount } | Select-Object -Unique)
+$tabOrder = New-Object Collections.ArrayList; foreach ($i in $(if ($order0.Count) { $order0 } else { 0..($tabCount - 1) })) { [void]$tabOrder.Add($i) }
+if ($curTab -notin $tabOrder) { $curTab = $tabOrder[0] }
+function Sel { if ($sel -ge 0 -and $sel -lt $rows.Count) { $rows[$sel] } }
+function Get-TabName([int]$id) { if ($id -lt $tabNames.Count -and $tabNames[$id]) { $tabNames[$id] } else { $L.acc -f ($id + 1) } }
 
-function New-Flat($text, $x, $y, $w, $color, $anchor = 'Top,Left', $h = 38) {
-    $b = New-Object Windows.Forms.Button -Property @{ Text = $text; Left = $x; Top = $y; Height = $h; Width = $w; FlatStyle = 'Flat'
-        BackColor = $color; ForeColor = [Drawing.Color]::White; Font = (New-Object Drawing.Font 'Segoe UI Semibold', 9.5); Anchor = $anchor; Cursor = 'Hand' }
-    $b.FlatAppearance.BorderSize = 0; $b
-}
-function New-Text($text, $x, $y, $font = $fPath, $color = $fg) {
-    New-Object Windows.Forms.Label -Property @{ Text = $text; Left = $x; Top = $y; AutoSize = $true; Font = $font; ForeColor = $color }
-}
-# tam genişlik, ortalı metin; pencere büyüyünce ortada kalır
-function New-Center($text, $y, $h, $font, $color, $w) {
-    New-Object Windows.Forms.Label -Property @{ Text = $text; Left = 0; Top = $y; Width = $w; Height = $h; Font = $font; ForeColor = $color
-        TextAlign = 'MiddleCenter'; Anchor = 'Top,Left,Right'; BackColor = 'Transparent' }
-}
-$btnAdd  = New-Flat $L.add 14 566 140 $accent 'Bottom,Left'
-$btnRoot = New-Flat $L.root 162 566 140 $card 'Bottom,Left'
-$btnNew  = New-Flat $L.new 310 566 140 $card 'Bottom,Left'
-$btnSet  = New-Flat '⚙' 412 14 34 $bg 'Top,Right' 34
-$btnSet.ForeColor = $muted; $btnSet.Font = New-Object Drawing.Font 'Segoe UI Symbol', 13; $btnSet.FlatAppearance.MouseOverBackColor = $card
-(New-Object Windows.Forms.ToolTip).SetToolTip($btnSet, $L.settings)
+# ---------- yerleşim ----------
+$side = New-Object ClCanvas -Property @{ Dock = 'Left'; Width = $sideW; BackColor = $pal.side; AccessibleName = $L.tabsCap }
+$x0 = $sideW + $mx; $W = $f.ClientSize.Width; $H = $f.ClientSize.Height
+$bAll  = New-Btn $L.openAll ($W - $mx - 122) 20 122 32 'Top,Right' 'default' $glyph.play
+$bSort = New-Btn '' ($W - $mx - 122 - 8 - 124) 20 124 32 'Top,Right' 'ghost' $glyph.sort
+$search = New-Input $f $x0 70 ($W - $x0 - $mx) 40 'Top,Left,Right' 38
+$search.Parent.Tag = $glyph.search; $search.Font = $fSide; $search.AccessibleName = $L.search
+$list = New-Object ClCanvas -Property @{ Left = $x0 - 10; Top = 122; Width = $W - $x0 - $mx + 20; Height = $H - 122 - 66; Anchor = 'Top,Bottom,Left,Right'
+    BackColor = $pal.bg; AllowDrop = $true; AccessibleName = 'Projects' }
+$bAdd = New-Btn $L.add $x0 ($H - 52) 140 34 'Bottom,Left' 'primary' $glyph.add
+$bNew = New-Btn $L.new ($x0 + 148) ($H - 52) 128 34 'Bottom,Left' 'default'
+$tip.SetToolTip($bAdd, "$($L.pickAdd)  (Ctrl+O)"); $tip.SetToolTip($bNew, "$($L.new)  (Ctrl+N)"); $tip.SetToolTip($bAll, "$($L.openAll)  (Ctrl+Shift+Enter)")
+$edit = New-Object Windows.Forms.TextBox -Property @{ BorderStyle = 'None'; Visible = $false; BackColor = $pal.field; ForeColor = $pal.fg }   # satır içi yeniden adlandırma
+$editCtx = @{ kind = ''; obj = $null }
+function Update-SortBtn { $bSort.Text = ($L.sortNames -split '\|')[@('manual', 'recent', 'name').IndexOf($sortMode)]; $tip.SetToolTip($bSort, $L.sortLbl) }
+Update-SortBtn
 
-# sekmeler projeleri gruplar; sağ tık: ad + Claude hesabı, projeyi üstüne bırakmak o sekmeye taşır
-# shortcut: sekmeler sığmazsa sağdakiler kesilir (kaydırma yok); çok sekme istenirse kaydırma ekle
-$tabBar = New-Object Windows.Forms.FlowLayoutPanel -Property @{ Left = 14; Top = 76; Width = 432; Height = 32; Anchor = 'Top,Left,Right'; WrapContents = $false }
-$tabTip = New-Object Windows.Forms.ToolTip
-$fTab = New-Object Drawing.Font 'Segoe UI Semibold', 9.5   # New-Flat'in yazı tipi
-function Get-TabWidth($text) { [Math]::Max(120, [Windows.Forms.TextRenderer]::MeasureText($text, $fTab).Width + 28) }
-function Add-Tab([int]$i) {
-    $b = New-Flat $tabNames[$i] 0 0 (Get-TabWidth $tabNames[$i]) $card 'Top,Left' 32; $b.Tag = $i; $b.Margin = '0,0,8,0'; $b.AllowDrop = $true
-    $tabTip.SetToolTip($b, $L.tabTip)
-    $b.Add_Click({ param($s) $script:curTab = $s.Tag; Set-Pref TabAlt $s.Tag; Update-Tabs; Refresh-List })
-    $b.Add_MouseUp({ param($s, $e) if ($e.Button -eq 'Right') { $script:menuBtn = $s; $tabMenu.Show($s, $e.Location) } })
-    # listeden sürüklenen proje (bkz. $list MouseMove)
-    $b.Add_DragEnter({ param($s, $e) if ($dragItem -and $dragItem.Tab -ne $s.Tag) { $e.Effect = 'Move' } })
-    $b.Add_DragDrop({ param($s, $e) $it = $dragItem; Try-Do { Move-ToTab $it $s.Tag } })
-    $tabBar.Controls.Add($b)
+# başlık ve alt bilgi zemine çizilir
+$f.Add_Paint({ param($s, $e)
+    $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $x = $x0
+    $title = $(if ($query) { $L.results } else { Get-TabName $curTab })
+    if (-not $query) { $c = Get-TabCol $curTab; $b = New-Object Drawing.SolidBrush $c; $g.FillEllipse($b, $x, 33, 10, 10); $b.Dispose(); $x += 20 }
+    $tw = [Math]::Min([ClUI]::Width($title, $fTitle), $bSort.Left - $x - 60)
+    [ClUI]::Text($g, $title, $fTitle, (RF $x 18 ($tw + 4) 40), $pal.fg, $tfL)
+    [ClUI]::Text($g, [string]$rows.Count, $fSide, (RF ($x + $tw + 10) 21 50 40), $pal.muted, $tfL)
+    $hy = $f.ClientSize.Height - 52; $hx = $bNew.Right + 16
+    [ClUI]::Text($g, $L.hint, $fSub, (RF $hx $hy ($f.ClientSize.Width - $mx - $hx) 34), $pal.muted, ($tfR -bor [Windows.Forms.TextFormatFlags]::EndEllipsis))
+})
+
+# ---------- kenar çubuğu: sekmeler ----------
+function Get-SideLayout {
+    $out = New-Object Collections.ArrayList; $h = [int](34 * $scale); $y = 84; $w = $sideW - 20
+    foreach ($id in $tabOrder) { [void]$out.Add(@{ id = $id; r = (RF 10 $y $w $h) }); $y += $h + 2 }
+    [void]$out.Add(@{ id = -1; r = (RF 10 $y $w $h) })
+    [void]$out.Add(@{ id = -3; r = (RF 10 ($side.Height - $h - 14) $w $h) })
+    $out
 }
-foreach ($i in 0..($tabCount - 1)) { Add-Tab $i }
-# sekmeye sağ tık: ad + hangi Claude hesabıyla açılacağı
-$menuBtn = $null
-$tabMenu = New-Object Windows.Forms.ContextMenuStrip -Property @{ ShowImageMargin = $false; Font = (New-Object Drawing.Font 'Segoe UI', 9.5) }
-$tRen = $tabMenu.Items.Add($L.mRen)
-$tRen.Add_Click({ $s = $menuBtn; $n = Read-Text $L.accName $s.Text $s.Text
-    if ($n) { Set-Pref "Acc$($s.Tag + 1)" $n; $script:tabNames[$s.Tag] = $n; $s.Text = $n; $s.Width = Get-TabWidth $n; $list.Invalidate() } })
+function Hit-Side($pt) { foreach ($t in Get-SideLayout) { if ($t.r.Contains([float]$pt.X, [float]$pt.Y)) { return $t.id } }; -2 }   # id, -1 = yeni, -3 = ayarlar, -2 = boş
+function Get-TabIns([int]$y) { $h = [int](34 * $scale) + 2; [Math]::Max(0, [Math]::Min($tabOrder.Count, [int][Math]::Floor(($y - 84) / $h + 0.5))) }
+$side.Add_Paint({ param($s, $e)
+    $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.InterpolationMode = 'HighQualityBicubic'
+    $g.DrawImage($app, (RF 20 22 24 24))
+    $bw = [ClUI]::Width('Claunchpad', $fBrand)
+    [ClUI]::Text($g, 'Claunchpad', $fBrand, (RF 52 20 ($bw + 4) 28), $pal.fg, $tfL)
+    [ClUI]::Fill($g, (RF (56 + $bw) 27 24 15), 4, [ClUI]::Alpha($accent, 48)); [ClUI]::Text($g, 'V2', $fCap, (RF (56 + $bw) 27 24 15), $accent, $tfC)
+    [ClUI]::Text($g, $L.tabsCap, $fCap, (RF 22 60 150 18), $pal.muted, $tfL)
+    foreach ($t in Get-SideLayout) {
+        $r = $t.r; $hov = $t.id -eq $sideHover -and -not $tdrag.on
+        $on = $(if ($t.id -eq -3) { $pSet.Visible } else { $t.id -eq $curTab -and -not $pSet.Visible -and -not $query })
+        if ($tdrag.on -and $t.id -eq $tdrag.id) { [ClUI]::Fill($g, $r, 6, $pal.hover) }
+        elseif ($on) { [ClUI]::Fill($g, $r, 6, $pal.sel) } elseif ($hov -or ($dropTab -ge 0 -and $t.id -eq $dropTab)) { [ClUI]::Fill($g, $r, 6, $pal.hover) }
+        if ($dropTab -ge 0 -and $t.id -eq $dropTab) { [ClUI]::Line($g, $r, 6, $accent, 1.5) }
+        if ($t.id -ge 0) {
+            $b = New-Object Drawing.SolidBrush (Get-TabCol $t.id); $g.FillEllipse($b, $r.X + 13, $r.Y + $r.Height / 2 - 4, 8, 8); $b.Dispose()
+            [ClUI]::Text($g, (Get-TabName $t.id), $(if ($on) { $fSideB } else { $fSide }), (RF ($r.X + 31) $r.Y ($r.Width - 70) $r.Height), $(if ($on) { $pal.fg } else { [ClUI]::Mix($pal.fg, $pal.side, 0.18) }), $tfL)
+            [ClUI]::Text($g, [string][int]$tabCounts[$t.id], $fSub, (RF ($r.Right - 44) $r.Y 32 $r.Height), $pal.muted, $tfR)
+            if ($on -and $side.Focused) { [ClUI]::Line($g, $r, 6, [ClUI]::Alpha($accent, 200), 1.2) }
+        } else {
+            $gl = $(if ($t.id -eq -1) { $glyph.add } else { $glyph.gear }); $tx = $(if ($t.id -eq -1) { $L.newTabS } else { $L.settings })
+            $c = $(if ($on -or $hov) { $pal.fg } else { $pal.muted })
+            [ClUI]::Text($g, $gl, $fIcoS, (RF ($r.X + 12) ($r.Y + 1) 16 $r.Height), $c, 0)
+            [ClUI]::Text($g, $tx, $fSide, (RF ($r.X + 31) $r.Y ($r.Width - 40) $r.Height), $c, $tfL)
+        }
+    }
+    if ($tdrag.on) { $y = 84 + $tdrag.ins * ([int](34 * $scale) + 2) - 1; [ClUI]::Fill($g, (RF 12 ($y - 1) ($sideW - 24) 2), 1, $accent) }
+    $pen = New-Object Drawing.Pen $pal.line; $g.DrawLine($pen, $sideW - 1, 0, $sideW - 1, $side.Height); $pen.Dispose()
+})
+$side.Add_MouseDown({ param($s, $e) $h = Hit-Side $e.Location; $script:tpress = $(if ($e.Button -eq 'Left' -and $h -ge 0) { @{ id = $h; pt = $e.Location } }) })
+$side.Add_MouseMove({ param($s, $e)
+    $d = [Windows.Forms.SystemInformation]::DragSize
+    if ($tpress -and -not $tdrag.on -and [Math]::Abs($e.Y - $tpress.pt.Y) -gt $d.Height) { $tdrag.on = $true; $tdrag.id = $tpress.id }
+    if ($tdrag.on) { $tdrag.ins = Get-TabIns $e.Y; $side.Invalidate(); return }
+    $h = Hit-Side $e.Location
+    if ($h -ne $sideHover) { $script:sideHover = $h; $side.Invalidate()
+        $tip.SetToolTip($side, $(if ($h -ge 0) { $L.tabTip } elseif ($h -eq -1) { "$($L.newTabS)  (Ctrl+T)" } else { '' })) }
+    $side.Cursor = $(if ($h -ge -3 -and $h -ne -2) { $hand } else { $arrow }) })
+$side.Add_MouseLeave({ $script:sideHover = -2; $side.Invalidate() })
+$side.Add_MouseUp({ param($s, $e)
+    $p = $tpress; $script:tpress = $null
+    if ($tdrag.on) { $tdrag.on = $false
+        $from = $tabOrder.IndexOf($tdrag.id); $to = $tdrag.ins; if ($to -gt $from) { $to-- }
+        if ($to -ne $from) { $tabOrder.RemoveAt($from); $tabOrder.Insert($to, $tdrag.id); Set-Pref TabOrder ($tabOrder -join ',') }
+        $side.Invalidate(); return }
+    $h = Hit-Side $e.Location
+    if ($e.Button -eq 'Right' -and $h -ge 0) { $script:menuTab = $h; $tabMenu.Show($side, $e.Location); return }
+    if ($e.Button -ne 'Left') { return }
+    if ($h -ge 0) { Switch-Tab $h } elseif ($h -eq -1) { New-Tab } elseif ($h -eq -3) { Show-Settings } })
+$side.Add_DoubleClick({ $h = Hit-Side $side.PointToClient([Windows.Forms.Cursor]::Position); if ($h -ge 0) { Start-TabEdit $h } })
+
+function Switch-Tab([int]$id) {
+    Hide-Settings; $script:curTab = $id; Set-Pref TabAlt $id; $script:sel = 0; $script:scroll = 0
+    if ($search.Text) { $search.Text = '' } else { Apply-Filter }
+}
+function Step-Tab([int]$d) { $i = $tabOrder.IndexOf($curTab); Switch-Tab $tabOrder[(($i + $d) % $tabOrder.Count + $tabOrder.Count) % $tabOrder.Count] }
+function New-Tab {
+    $i = $script:tabCount; $script:tabCount++; $script:tabNames += ($L.acc -f ($i + 1)); [void]$tabOrder.Add($i)
+    Set-Pref TabCount $tabCount; Set-Pref "Acc$($i + 1)" $tabNames[$i]; Set-Pref TabOrder ($tabOrder -join ',')
+    Switch-Tab $i; Start-TabEdit $i
+}
+function Start-TabEdit([int]$id) { $r = (Get-SideLayout | Where-Object { $_.id -eq $id }).r; Start-Edit $side (RF ($r.X + 26) $r.Y ($r.Width - 64) $r.Height) (Get-TabName $id) $fSideB 'tab' $id }
+
+# satır içi düzenleme (sekme ve proje adı): Enter kaydeder, Esc vazgeçer, başka yere tıklamak kaydeder
+function Start-Edit($parent, $r, [string]$text, $font, [string]$kind, $obj) {
+    End-Edit $true
+    $edit.Parent = $parent; $edit.Font = $font; $edit.Text = $text; $editCtx.kind = $kind; $editCtx.obj = $obj
+    $box = RF ($r.X - 6) ($r.Y + ($r.Height - $edit.PreferredHeight) / 2 - 4) ($r.Width + 6) ($edit.PreferredHeight + 8); $editCtx.box = $box
+    $edit.SetBounds([int]$r.X, [int]($box.Y + 4), [int]$r.Width - 4, 0)
+    $parent.Invalidate(); $edit.Visible = $true; $edit.BringToFront(); [void]$edit.Focus(); $edit.SelectAll()
+}
+function End-Edit([bool]$ok) {
+    if (-not $edit.Visible) { return }
+    $k = $editCtx.kind; $o = $editCtx.obj; $v = $edit.Text.Trim(); $edit.Visible = $false   # önce gizle: Leave ikinci kez çağırmasın
+    $back = $edit.Parent; $editCtx.kind = ''; [void]$back.Focus(); $back.Invalidate()
+    if (-not $ok -or -not $v) { return }
+    if ($k -eq 'tab') { Set-Pref "Acc$($o + 1)" $v; $script:tabNames[$o] = $v; $side.Invalidate(); $f.Invalidate() }
+    elseif ($v -cne $o.Name) { Try-Do { Rename-Project $o $v } }
+}
+$edit.Add_KeyDown({ param($s, $e)
+    if ($e.KeyCode -eq 'Enter') { End-Edit $true; $e.SuppressKeyPress = $true } elseif ($e.KeyCode -eq 'Escape') { End-Edit $false; $e.SuppressKeyPress = $true }
+    elseif ($e.Control -and $e.KeyCode -eq 'A') { $s.SelectAll(); $e.SuppressKeyPress = $true } })
+$edit.Add_Leave({ End-Edit $true })
+# düzenleme kutusunun çerçevesi, üzerinde olduğu alana çizilir
+function Draw-EditBox($g, $canvas) { if ($edit.Visible -and $edit.Parent -eq $canvas) { [ClUI]::Fill($g, $editCtx.box, 6, $pal.field); [ClUI]::Line($g, $editCtx.box, 6, $accent, 1.2) } }
+$side.Add_Paint({ param($s, $e) $e.Graphics.SmoothingMode = 'AntiAlias'; Draw-EditBox $e.Graphics $side })
+
+# sekmeye sağ tık: ad, renk, Claude hesabı, hepsini aç, sil
+$tabMenu = New-Object Windows.Forms.ContextMenuStrip -Property @{ ShowImageMargin = $false; Font = $fMenu }
+$tRen = $tabMenu.Items.Add($L.mRen); $tRen.ShortcutKeyDisplayString = 'F2'; $tRen.Add_Click({ Start-TabEdit $menuTab })
+$tCol = $tabMenu.Items.Add($L.mColor)
 $tAcc = $tabMenu.Items.Add($L.tabAcc)
+$tOpen = $tabMenu.Items.Add($L.tOpen); $tOpen.Add_Click({ Open-Many @($allRows | Where-Object { $_.Tab -eq $menuTab }) })
+[void]$tabMenu.Items.Add('-')
+$tDel = $tabMenu.Items.Add($L.tDel)
+$tDel.Add_Click({ $id = $menuTab; $tabOrder.Remove($id); Set-Pref TabOrder ($tabOrder -join ','); if ($curTab -eq $id) { Switch-Tab $tabOrder[0] } else { $side.Invalidate() } })
 $tabMenu.Add_Opening({
-    $tAcc.DropDownItems.Clear(); $cur = Get-TabAcc $menuBtn.Tag
+    $tDel.Enabled = -not $tabCounts[$menuTab] -and $tabOrder.Count -gt 1; $tOpen.Enabled = [bool]$tabCounts[$menuTab]
+    Add-ColorItems $tCol (Get-TabCol $menuTab) $false { param($c) $id = $menuTab
+        if ($c) { Set-Pref "TabColor$($id + 1)" (ConvertTo-Hex $c) } else { Remove-Pref "TabColor$($id + 1)" }
+        $colCache.Remove($id)
+        # masaüstü ikonlarının çerçevesi sekme rengini taşır
+        Try-Do { foreach ($it in @($allRows | Where-Object { $_.Tab -eq $id -and $_.Exists })) { Set-Shortcut $it.Dir $it.Name $it.Tab } } }
+    $tAcc.DropDownItems.Clear(); $cur = Get-TabAcc $menuTab
     $accs = @(@(Get-Accs) + $cur | Sort-Object -Unique)
     foreach ($a in @($accs) + ($accs[-1] + 1)) {   # son: yeni ayrı hesap
         $t = $(if ($a -eq 0) { $L.accMain } elseif ($a -in $accs) { $L.accSep -f ($a + 1) } else { $L.accNew })
         $m = $tAcc.DropDownItems.Add($t); $m.Tag = $a; $m.Checked = $a -eq $cur
-        $m.Add_Click({ param($s) if (-not $s.Checked) { $tab = $menuBtn.Tag; Try-Do { if ($s.Tag) { Initialize-AccDir $s.Tag }; Set-TabAcc $tab $s.Tag } } })
+        $m.Add_Click({ param($s) if ($s.Tag -ne (Get-TabAcc $menuTab)) { $tab = $menuTab; Try-Do { if ($s.Tag) { Initialize-AccDir $s.Tag }; Set-TabAcc $tab $s.Tag } } })
     } })
-$btnTab = New-Flat '+' 0 0 32 $card 'Top,Left' 32; $btnTab.Margin = '0,0,0,0'; $btnTab.Font = New-Object Drawing.Font 'Segoe UI', 12
-$tabTip.SetToolTip($btnTab, $L.newTab)
-$btnTab.Add_Click({
-    $n = Read-Text $L.accName $L.newTab ($L.acc -f ($tabCount + 1)); if (-not $n) { return }
-    $i = $script:tabCount; $script:tabCount++; $script:tabNames += $n
-    Set-Pref TabCount $tabCount; Set-Pref "Acc$($i + 1)" $n
-    Add-Tab $i; $tabBar.Controls.SetChildIndex($btnTab, $tabBar.Controls.Count - 1)
-    $script:curTab = $i; Set-Pref TabAlt $i; Update-Tabs; Refresh-List })
-$tabBar.Controls.Add($btnTab)
-function Update-Tabs { foreach ($b in $tabBar.Controls) { if ($b.Tag -is [int]) { $b.BackColor = $(if ($b.Tag -eq $curTab) { Get-TabCol $b.Tag } else { $card }) } } }
+# renk alt menüsü: palet + özel renk; $useTab = "sekmenin rengi" seçeneği (projeler için)
+function Add-ColorItems($item, $cur, [bool]$useTab, [scriptblock]$pick) {
+    $item.DropDownItems.Clear(); $names = $L.colNames -split '\|'; $script:colorPick = $pick
+    if ($useTab) { $m = $item.DropDownItems.Add($L.colTab); $m.Tag = 'tab'; $m.Add_Click({ & $colorPick $null }); [void]$item.DropDownItems.Add('-') }
+    for ($i = 0; $i -lt $tabCols.Count; $i++) {
+        $c = $tabCols[$i]; $m = $item.DropDownItems.Add($names[$i], [ClUI]::Dot($c, 14)); $m.Tag = $c
+        $m.Checked = $cur -and $c.ToArgb() -eq $cur.ToArgb(); $m.Add_Click({ param($s) & $colorPick $s.Tag })
+    }
+    [void]$item.DropDownItems.Add('-')
+    $m = $item.DropDownItems.Add($L.colCustom); $m.Tag = $cur
+    $m.Add_Click({ param($s) $d = New-Object Windows.Forms.ColorDialog -Property @{ FullOpen = $true; AnyColor = $true }; if ($s.Tag) { $d.Color = $s.Tag }
+        if ($d.ShowDialog($f) -eq 'OK') { & $colorPick ([Drawing.Color]::FromArgb(255, $d.Color.R, $d.Color.G, $d.Color.B)) } })
+}
 
-# boş liste: ilk projeyi eklemeye yönlendiren alan (aynı zamanda bırakma alanı)
-$empty = New-Object Windows.Forms.Panel -Property @{ Left = 14; Top = 118; Width = 432; Height = 432; Anchor = 'Top,Bottom,Left,Right'; Visible = $false; AllowDrop = $true }
-$empty.Add_Paint({ param($s, $e)
-    $e.Graphics.SmoothingMode = 'AntiAlias'
-    $pen = New-Object Drawing.Pen ([Drawing.Color]::FromArgb(80, 76, 70)), 1.5; $pen.DashStyle = 'Dash'
-    $r = $empty.ClientRectangle; $p = New-Object Drawing.Drawing2D.GraphicsPath; $rad = 14; $w = $r.Width - 3; $h = $r.Height - 3
-    $p.AddArc(1, 1, 2 * $rad, 2 * $rad, 180, 90); $p.AddArc($w - 2 * $rad, 1, 2 * $rad, 2 * $rad, 270, 90)
-    $p.AddArc($w - 2 * $rad, $h - 2 * $rad, 2 * $rad, 2 * $rad, 0, 90); $p.AddArc(1, $h - 2 * $rad, 2 * $rad, 2 * $rad, 90, 90); $p.CloseFigure()
-    $e.Graphics.DrawPath($pen, $p) })
-$empty.Add_Resize({ $empty.Invalidate() })
-$eAdd = New-Flat $L.addFirst 96 250 240 $accent 'Top' 44
-$eNew = New-Flat $L.createNew 96 304 240 $card 'Top' 38
-$eAdd.Add_Click({ $btnAdd.PerformClick() }); $eNew.Add_Click({ $btnNew.PerformClick() })
-$empty.Controls.AddRange(@(
-    (New-Center '📂' 110 60 (New-Object Drawing.Font 'Segoe UI Emoji', 30) $muted 432),
-    (New-Center $L.emptyTitle 172 30 (New-Object Drawing.Font 'Segoe UI Semibold', 14) $fg 432),
-    (New-Center $L.emptyDesc 202 40 (New-Object Drawing.Font 'Segoe UI', 9.5) $muted 432), $eAdd, $eNew))
-$f.Controls.AddRange(@($head, $hint, $empty, $wrap, $btnAdd, $btnRoot, $btnNew, $btnSet, $tabBar))
+# ---------- proje listesi ----------
+function Get-ListHeight { $rows.Count * $rowH }
+function Set-Scroll([double]$v) {
+    if ($edit.Visible -and $edit.Parent -eq $list) { End-Edit $true }
+    $script:scroll = [int][Math]::Max(0, [Math]::Min([Math]::Max(0, (Get-ListHeight) - $list.Height), $v)); $list.Invalidate()
+}
+function Select-Row([int]$j) {
+    if (-not $rows.Count) { return }
+    $script:sel = [Math]::Max(0, [Math]::Min($rows.Count - 1, $j)); $top = $sel * $rowH
+    if ($top -lt $scroll) { Set-Scroll $top } elseif ($top + $rowH -gt $scroll + $list.Height) { Set-Scroll ($top + $rowH - $list.Height) } else { $list.Invalidate() }
+    $list.AccessibleDescription = "$((Sel).Name), $((Sel).Dir)"
+}
+# satırın parçaları; çizim ve tıklama aynı yerleşimi kullanır
+function Get-RowLayout([float]$top) {
+    $w = $list.ClientSize.Width - 8; $cy = $top + $rowH / 2; $is = [int]($(if ($compact) { 24 } else { 34 }) * $scale); $bs = [int](30 * $scale)
+    $lay = @{ Row = (RF 0 ($top + 2) $w ($rowH - 4)); Icon = (RF 12 ($cy - $is / 2) $is $is); Cy = $cy; TextX = 12 + $is + 14 }
+    # düğmeler hep görünür: Test, Klasör, Claude ▶, ⋯
+    $lay.More = RF ($w - 8 - $bs) ($cy - $bs / 2) $bs $bs
+    $rw = [int](92 * $scale); $dw = [int](82 * $scale); $tw = [int](64 * $scale)
+    $lay.Run = RF ($lay.More.X - 6 - $rw) ($cy - $bs / 2) $rw $bs
+    $lay.Dir = RF ($lay.Run.X - 6 - $dw) ($cy - $bs / 2) $dw $bs
+    $lay.Test = RF ($lay.Dir.X - 6 - $tw) ($cy - $bs / 2) $tw $bs
+    $lay.MetaR = $lay.Test.X - 14
+    $lay
+}
+function Hit-List($pt) {   # @{ i; part = Run|More|Icon|Row } ya da $null
+    $i = [int][Math]::Floor(($pt.Y + $scroll) / $rowH); if ($i -lt 0 -or $i -ge $rows.Count) { return }
+    $lay = Get-RowLayout ($i * $rowH - $scroll); $x = [float]$pt.X; $y = [float]$pt.Y
+    if (-not $lay.Row.Contains($x, $y)) { return }
+    foreach ($k in 'Run', 'Dir', 'Test', 'More', 'Icon') { if ($lay[$k].Contains($x, $y)) { return @{ i = $i; part = $k } } }
+    @{ i = $i; part = 'Row' }
+}
+$culture = [Globalization.CultureInfo]::GetCultureInfo($(if ($lang -eq 'tr') { 'tr-TR' } else { 'en-US' }))
+function Format-Ago([DateTime]$t) {
+    $m = ((Get-Date) - $t).TotalMinutes; $a = $L.ago -split '\|'
+    if ($m -lt 1) { $a[0] } elseif ($m -lt 60) { $a[1] -f [int][Math]::Floor($m) } elseif ($m -lt 1440) { $a[2] -f [int][Math]::Floor($m / 60) }
+    elseif ($m -lt 10080) { $a[3] -f [int][Math]::Floor($m / 1440) } elseif ($m -lt 40320) { $a[4] -f [int][Math]::Floor($m / 10080) } else { $t.ToString('d MMM', $culture) }
+}
+function Draw-Row($g, $it, [float]$top, [int]$i, [bool]$lifted) {
+    $lay = Get-RowLayout $top; $r = $lay.Row; $cy = $lay.Cy
+    $isSel = $i -eq $sel; $isHov = $i -eq $hover.i -and -not $drag.on -and -not $lifted
+    if ($lifted) { if ($pal.dark) { [ClUI]::Fill($g, (RF ($r.X + 2) ($r.Y + 4) $r.Width $r.Height), 8, [ClUI]::Alpha([Drawing.Color]::Black, 90)) }
+        [ClUI]::Fill($g, $r, 8, $pal.sel); [ClUI]::Line($g, $r, 8, $pal.line, 1) }
+    elseif ($isSel) { [ClUI]::Fill($g, $r, 8, $pal.sel) } elseif ($isHov -or $i -eq $dropRow) { [ClUI]::Fill($g, $r, 8, $pal.hover) }
+    if ($i -eq $dropRow) { [ClUI]::Line($g, $r, 8, $accent, 1.5) }
+    if ($isSel -and $list.Focused -and -not $lifted) { [ClUI]::Line($g, (RF ($r.X + 0.5) ($r.Y + 0.5) ($r.Width - 1) ($r.Height - 1)), 8, [ClUI]::Alpha($accent, 150), 1) }
+    if ($isSel -or $lifted) { [ClUI]::Fill($g, (RF ($r.X + 3) ($cy - 9) 3 18), 1.5, $it.Col) }   # projenin (Terminal sekmesinin) rengi
+    $ic = $icons[$it.Icon]; if ($ic) { $g.DrawImage($ic, $lay.Icon) }
+    foreach ($k in 'Test', 'Dir', 'Run') { Draw-RowBtn $g $lay[$k] $k ($isHov -and $hover.part -eq $k) $it.Exists }
+    if ($isHov -and $hover.part -eq 'More') { [ClUI]::Fill($g, $lay.More, 7, $pal.line) }
+    [ClUI]::Text($g, $glyph.more, $fIco, (RF $lay.More.X ($lay.More.Y + 1) $lay.More.Width $lay.More.Height), $pal.fg, $tfC)
+    # sağdaki bilgiler, sağdan sola: son kullanım, git dalı, (aramada) sekme
+    $x = $lay.MetaR; $tx = $lay.TextX
+    if ($it.Last -gt [DateTime]::MinValue) { $s = Format-Ago $it.Last; $mw = [ClUI]::Width($s, $fSub); [ClUI]::Text($g, $s, $fSub, (RF ($x - $mw) $top ($mw + 2) $rowH), $pal.muted, $tfL); $x -= $mw + 14 }
+    if ($query -and $x - $tx -gt 240) {
+        $tn = Get-TabName $it.Tab; $nw = [Math]::Min([ClUI]::Width($tn, $fSub), 110); $cr = RF ($x - $nw - 24) ($cy - 11) ($nw + 24) 22
+        [ClUI]::Fill($g, $cr, 11, [ClUI]::Alpha((Get-TabCol $it.Tab), 40))
+        $b = New-Object Drawing.SolidBrush (Get-TabCol $it.Tab); $g.FillEllipse($b, $cr.X + 9, $cy - 3, 6, 6); $b.Dispose()
+        [ClUI]::Text($g, $tn, $fSub, (RF ($cr.X + 19) $cr.Y ($nw + 2) 22), $pal.fg, $tfL); $x -= $cr.Width + 10
+    }
+    # ad, sabitleme işareti, yol
+    $avail = $x - $tx - 6; $editing = $edit.Visible -and $edit.Parent -eq $list -and $editCtx.obj -eq $it
+    $nc = $(if ($it.Exists) { $pal.fg } else { $pal.muted }); $nw = [Math]::Min([ClUI]::Width($it.Name, $fName), $avail - $(if ($it.Pin) { 18 } else { 0 }))
+    $sub = $(if ($it.Exists) { $it.Dir -replace [regex]::Escape($HOME), '~' } else { $L.missing }); $sc = $(if ($it.Exists) { $pal.muted } else { [Drawing.Color]::FromArgb(230, 100, 90) })
+    $ny = $(if ($compact) { $cy - 10 } else { $cy - 19 })
+    if (-not $editing) { [ClUI]::Text($g, $it.Name, $fName, (RF $tx $ny ($nw + 2) 20), $nc, $tfL) }
+    $px = $tx + $nw + 6
+    if ($it.Pin) { [ClUI]::Text($g, $glyph.pin, $fIcoS, (RF $px ($ny + 1) 14 20), $accent, 0); $px += 18 }
+    if ($compact) { if ($avail - ($px - $tx) -gt 40) { [ClUI]::Text($g, $sub, $fSub, (RF ($px + 4) $ny ($avail - ($px - $tx) - 4) 20), $sc, $tfP) } }
+    else { $sx = $tx
+        if ($it.Branch) {   # git dalı (+ kaydedilmemiş değişiklik noktası), yolun önünde
+            $bw = [Math]::Min([ClUI]::Width($it.Branch, $fSub), 140)
+            [ClUI]::Text($g, $glyph.branch, $fIcoS, (RF $sx ($cy + 2) 12 18), $pal.muted, 0); [ClUI]::Text($g, $it.Branch, $fSub, (RF ($sx + 15) ($cy + 1) ($bw + 2) 18), $pal.fg, $tfL); $sx += 15 + $bw + 4
+            if ($gitDirty[$it.Dir] -eq $true) { $b = New-Object Drawing.SolidBrush $accent; $g.FillEllipse($b, $sx + 1, $cy + 8, 6, 6); $b.Dispose(); $sx += 10 }
+            [ClUI]::Text($g, '·', $fSub, (RF ($sx + 2) ($cy + 1) 10 18), $pal.muted, 0); $sx += 14 }
+        [ClUI]::Text($g, $sub, $fSub, (RF $sx ($cy + 1) ($avail - ($sx - $tx)) 18), $sc, $tfP) }
+}
+# satırdaki düğme: Claude ▶ vurgu renginde, Test ve Klasör sade
+function Draw-RowBtn($g, $r, [string]$k, [bool]$hot, [bool]$ok) {
+    if ($k -eq 'Run') { $bg = $(if ($hot) { [ClUI]::Mix($accent, $white, 0.14) } else { $accent }); $fc = $white; $txt = 'Claude'; $gl = $glyph.play }
+    else { $bg = $(if ($hot) { $pal.hover } else { $pal.field }); $fc = $pal.fg; $txt = $(if ($k -eq 'Dir') { $L.folder } else { $L.test }); $gl = $(if ($k -eq 'Dir') { $glyph.folder } else { $glyph.web }) }
+    if (-not $ok) { $bg = [ClUI]::Mix($bg, $pal.bg, 0.6); $fc = $pal.muted }
+    [ClUI]::Fill($g, $r, 7, $bg); if ($k -ne 'Run') { [ClUI]::Line($g, $r, 7, $pal.line, 1) }
+    $w = 16 + [ClUI]::Width($txt, $fBtn); $x = $r.X + ($r.Width - $w) / 2
+    [ClUI]::Text($g, $gl, $fIcoS, (RF $x ($r.Y + 1) 14 $r.Height), $fc, 0); [ClUI]::Text($g, $txt, $fBtn, (RF ($x + 16) $r.Y ($w - 14) $r.Height), $fc, $tfL)
+}
+function Draw-Empty($g) {
+    $w = $list.Width; $cy = [int]($list.Height / 2) - $(if ($query) { 40 } else { 90 })
+    if ($query) {
+        [ClUI]::Text($g, $glyph.search, $fIcoB, (RF 0 ($cy - 40) $w 30), $pal.muted, $tfC)
+        [ClUI]::Text($g, $L.noRes, $fName, (RF 0 $cy $w 26), $pal.fg, $tfC); [ClUI]::Text($g, $L.noResDesc, $fSub, (RF 0 ($cy + 26) $w 22), $pal.muted, $tfC); return
+    }
+    $g.DrawImage($app, (RF ($w / 2 - 24) ($cy - 60) 48 48))
+    [ClUI]::Text($g, $L.emptyTitle, $fTitle, (RF 0 ($cy + 2) $w 32), $pal.fg, $tfC)
+    $y = $cy + 38; foreach ($line in $L.emptyDesc -split "`n") { [ClUI]::Text($g, $line, $fSide, (RF 0 $y $w 20), $pal.muted, $tfC); $y += 20 }
+}
+$list.Add_Paint({ param($s, $e)
+    $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.InterpolationMode = 'HighQualityBicubic'
+    if (-not $rows.Count) { Draw-Empty $g; return }
+    $first = [Math]::Max(0, [int][Math]::Floor($scroll / $rowH)); $last = [Math]::Min($rows.Count - 1, [int][Math]::Floor(($scroll + $list.Height) / $rowH))
+    for ($i = $first; $i -le $last; $i++) { if (-not ($drag.on -and $i -eq $drag.i)) { Draw-Row $g $rows[$i] ($i * $rowH - $scroll) $i $false } }
+    if ($drag.on) {
+        if ($drag.ins -ge 0) { $y = $drag.ins * $rowH - $scroll; [ClUI]::Fill($g, (RF 10 ($y - 1) ($list.Width - 28) 2), 1, $accent); $b = New-Object Drawing.SolidBrush $accent; $g.FillEllipse($b, 4, $y - 4, 8, 8); $b.Dispose() }
+        Draw-Row $g $rows[$drag.i] ($drag.y - $drag.off) $drag.i $true
+    }
+    Draw-EditBox $g $list
+    $H = $list.Height; $c = Get-ListHeight   # ince kaydırma çubuğu (sürüklenebilir)
+    if ($c -gt $H) { $th = [Math]::Max(28, $H * $H / $c); $ty = ($H - $th) * $scroll / ($c - $H); [ClUI]::Fill($g, (RF ($list.Width - 5) $ty 4 $th), 2, $pal.line) }
+})
+# boş sekme: ilk projeyi eklemeye yönlendiren düğmeler (Anchor None = ortada kalır)
+$eAdd = New-Btn $L.addFirst ([int]($list.Width / 2 - 120)) ([int]($list.Height / 2 + 14)) 240 38 'None' 'primary'
+$eNew = New-Btn $L.createNew ([int]($list.Width / 2 - 120)) ([int]($list.Height / 2 + 60)) 240 36 'None' 'ghost'
+$eAdd.Add_Click({ $bAdd.PerformClick() }); $eNew.Add_Click({ $bNew.PerformClick() })
+$list.Controls.AddRange(@($eAdd, $eNew))
 
-# ekranlar: ana pencerenin üstünü kaplayan paneller
-# Size baştan verilmeli: yoksa panel 200x100 doğar, sonra büyüyünce Anchor'lı çocuklar kayar
-function New-Screen { $p = New-Object Windows.Forms.Panel -Property @{ Size = $f.ClientSize; Dock = 'Fill'; BackColor = $bg; Visible = $false }; $f.Controls.Add($p); $p }
-function Show-Screen($p) { $p.Visible = $true; $p.BringToFront() }
+function Get-Flags($it) { $v = Get-Pref "Mode:$($it.Name)"; if ($null -ne $v) { [string]$v } else { $openFlags } }   # projeye özel, yoksa genel ayar
+function Open-Claude($it, $flags) {
+    if (-not $it -or -not $it.Exists) { return }
+    if ($null -eq $flags) { $flags = Get-Flags $it }
+    Start-Claude $it.Dir $it.Name $flags $it.Acc $it.Tab $it.Col
+    $launched[$it.Lnk] = Get-Date; $it.Last = Get-Date; $list.Invalidate()
+}
+function Open-Many($items) {
+    $items = @($items | Where-Object Exists); if (-not $items) { return }
+    if ($items.Count -gt 6 -and [Windows.Forms.MessageBox]::Show($f, ($L.openAllAsk -f $items.Count), $L.openAll, 'YesNo') -ne 'Yes') { return }
+    Start-Claudes @($items | ForEach-Object { [pscustomobject]@{ Dir = $_.Dir; Name = $_.Name; Flags = (Get-Flags $_); Acc = $_.Acc; Tab = $_.Tab; Col = $_.Col } })
+    foreach ($it in $items) { $launched[$it.Lnk] = Get-Date; $it.Last = Get-Date }; $list.Invalidate()
+}
+function Open-Test($it) {
+    $f.UseWaitCursor = $true; $t = Get-TestTarget $it.Dir; if ($t -and $t -notlike 'http*') { $t = Start-StaticServer $t }; $f.UseWaitCursor = $false
+    if ($t) { Start-Process $t } else { [void][Windows.Forms.MessageBox]::Show($f, $L.noTest, $L.test, 'OK', 'Information') }
+}
+function Show-RowMenu { $lay = Get-RowLayout ($sel * $rowH - $scroll); $menu.Show($list, (New-Object Drawing.Point ([int]$lay.More.Right), ([int]$lay.More.Bottom))) }
+function Start-RowEdit { $it = Sel; if (-not $it) { return }; Select-Row $sel; $lay = Get-RowLayout ($sel * $rowH - $scroll)
+    $w = [Math]::Max(160, [Math]::Min(360, $lay.MetaR - $lay.TextX - 120)); Start-Edit $list (RF $lay.TextX ($(if ($compact) { $lay.Cy - 10 } else { $lay.Cy - 19 })) $w 20) $it.Name $fName 'proj' $it }
+function Pick-Logo($it) {
+    $d = New-Object Windows.Forms.OpenFileDialog -Property @{ Filter = "$($L.image)|*.png;*.jpg;*.jpeg;*.bmp;*.gif"; InitialDirectory = $it.Dir }
+    if ($d.ShowDialog($f) -eq 'OK') { Try-Do { Set-Logo $it $d.FileName } }
+}
+
+# sıra: sekmenin projeleri yeni sırayla + diğer sekmeler olduğu gibi; sabitlenenler kendi grubunda kalır
+function Save-Order($names) {
+    $all = @($names) + @($allRows | Where-Object { $_.Name -notin $names } | ForEach-Object Name)
+    Set-Pref Order ($all -join "`n"); foreach ($it in $allRows) { $it.Ord = [array]::IndexOf($all, $it.Name) }
+}
+function Get-PinCount { @($rows | Where-Object Pin).Count }
+function Move-Row([int]$from, [int]$ins) {   # $ins: araya girilecek konum (0..n)
+    $it = $rows[$from]; $p = Get-PinCount
+    $ins = $(if ($it.Pin) { [Math]::Min($ins, $p) } else { [Math]::Max($ins, $p) })
+    if ($ins -eq $from -or $ins -eq $from + 1) { return }
+    $l2 = [Collections.ArrayList]@($rows); $l2.RemoveAt($from); if ($ins -gt $from) { $ins-- }; $l2.Insert($ins, $it)
+    Save-Order @($l2 | ForEach-Object Name); if ($sortMode -ne 'manual') { $script:sortMode = 'manual'; Set-Pref Sort 'manual'; Update-SortBtn }; Resort; Apply-Filter $it.Lnk
+}
+function Set-Pin($it, [bool]$on) {
+    $p = @(([string](Get-Pref Pins)) -split "`n" | Where-Object { $_ -and $_ -ne $it.Name }); if ($on) { $p += $it.Name }
+    Set-Pref Pins ($p -join "`n"); $it.Pin = $on; Resort; Apply-Filter $it.Lnk
+}
+function Set-Sort([string]$m) { $script:sortMode = $m; Set-Pref Sort $m; Update-SortBtn; Resort; Apply-Filter }
+
+function Update-Drag {   # imleç kenar çubuğunda bir sekmenin üstündeyse orası hedef, değilse listede araya giriş yeri
+    $sp = $side.PointToClient($list.PointToScreen((New-Object Drawing.Point $drag.x, $drag.y)))
+    $h = $(if ($side.ClientRectangle.Contains($sp)) { Hit-Side $sp } else { -2 })
+    $script:dropTab = $(if ($h -ge 0 -and $h -ne $drag.tab) { $h } else { -1 })
+    $drag.ins = $(if ($dropTab -lt 0 -and -not $query -and $list.ClientRectangle.Contains($drag.x, $drag.y)) {
+        $n = [int][Math]::Floor(($drag.y + $scroll) / $rowH + 0.5); $p = Get-PinCount
+        $n = [Math]::Max(0, [Math]::Min($rows.Count, $n)); if ($rows[$drag.i].Pin) { [Math]::Min($n, $p) } else { [Math]::Max($n, $p) } } else { -1 })
+    if ($drag.y -lt 16) { Set-Scroll ($scroll - 12) } elseif ($drag.y -gt $list.Height - 16) { Set-Scroll ($scroll + 12) }
+    $list.Invalidate(); $side.Invalidate()
+}
+$list.Add_MouseDown({ param($s, $e)
+    if ($e.Button -eq 'Left' -and $e.X -ge $list.Width - 10 -and (Get-ListHeight) -gt $list.Height) { $script:sbDrag = @{ y = $e.Y; s = $scroll }; return }
+    $h = Hit-List $e.Location; if ($h) { Select-Row $h.i }
+    $script:press = $(if ($h -and $e.Button -eq 'Left') { @{ i = $h.i; pt = $e.Location; part = $h.part } }) })
+$list.Add_MouseMove({ param($s, $e)
+    if ($sbDrag) { $H = $list.Height; $c = Get-ListHeight; $th = [Math]::Max(28, $H * $H / $c); Set-Scroll ($sbDrag.s + ($e.Y - $sbDrag.y) * ($c - $H) / ($H - $th)); return }
+    $d = [Windows.Forms.SystemInformation]::DragSize
+    if ($press -and -not $drag.on -and $press.part -in 'Row', 'Icon' -and ([Math]::Abs($e.X - $press.pt.X) -gt $d.Width -or [Math]::Abs($e.Y - $press.pt.Y) -gt $d.Height)) {
+        $drag.on = $true; $drag.i = $press.i; $drag.tab = $rows[$press.i].Tab; $drag.off = $press.pt.Y - ($press.i * $rowH - $scroll); $list.Cursor = [Windows.Forms.Cursors]::SizeAll }
+    if ($drag.on) { $drag.x = $e.X; $drag.y = $e.Y; Update-Drag; return }
+    $h = Hit-List $e.Location; $hi = $(if ($h) { $h.i } else { -1 }); $hp = $(if ($h) { $h.part } else { '' })
+    if ($hi -ne $hover.i -or $hp -ne $hover.part) {
+        $hover.i = $hi; $hover.part = $hp
+        $tip.SetToolTip($list, $(switch ($hp) { 'Run' { "$($L.mOpen)  (Enter)" } 'Dir' { $L.mExp } 'Test' { $L.test } 'More' { $L.more } 'Icon' { $L.logoTip } default { '' } }))
+        $list.Cursor = $(if ($hp -in 'Run', 'Dir', 'Test', 'More', 'Icon') { $hand } else { $arrow }); $list.Invalidate()
+    } })
+$list.Add_MouseLeave({ if ($hover.i -ge 0) { $hover.i = -1; $hover.part = ''; $list.Invalidate() } })
+$list.Add_MouseUp({ param($s, $e)
+    $script:sbDrag = $null; $p = $press; $script:press = $null
+    if ($drag.on) {
+        $drag.on = $false; $t = $dropTab; $script:dropTab = -1; $it = $rows[$drag.i]; $list.Cursor = $arrow
+        if ($t -ge 0) { Try-Do { Move-ToTab $it $t } } elseif ($drag.ins -ge 0) { Move-Row $drag.i $drag.ins } else { $list.Invalidate() }
+        $side.Invalidate(); return
+    }
+    $h = Hit-List $e.Location
+    if ($e.Button -eq 'Right') { if ($h) { $menu.Show($list, $e.Location) }; return }
+    if (-not $p -or -not $h -or $h.i -ne $p.i -or $h.part -ne $p.part) { return }
+    $it = $rows[$h.i]
+    switch ($h.part) { 'Run' { Open-Claude $it $null } 'Dir' { if ($it.Exists) { Start-Process explorer.exe $it.Dir } } 'Test' { if ($it.Exists) { Open-Test $it } } 'More' { Show-RowMenu } 'Icon' { if ($it.Exists) { Pick-Logo $it } } } })
+$list.Add_DoubleClick({ $h = Hit-List $list.PointToClient([Windows.Forms.Cursor]::Position); if ($h -and $h.part -eq 'Row') { Open-Claude $rows[$h.i] $null } })
+$list.Add_MouseWheel({ param($s, $e) Set-Scroll ($scroll - [Math]::Sign($e.Delta) * $rowH) })
+$list.Add_Resize({ Set-Scroll $scroll })
+
+# ---------- arama ----------
+[ClUI]::Cue($search, $L.search)
+$search.Add_TextChanged({ $script:scroll = 0; Apply-Filter })
+
+# ---------- klavye ----------
+$f.Add_KeyDown({ param($s, $e)
+    if ($pIntro.Visible) { return }
+    $k = $e.KeyCode; $it = Sel; $done = $true; $ac = $f.ActiveControl
+    if ($e.Control -and $k -in 'K', 'F') { Hide-Settings; [void]$search.Focus(); $search.SelectAll() }
+    elseif ($e.Control -and $k -eq 'Oemcomma') { Show-Settings }
+    elseif ($ac -is [Windows.Forms.TextBox] -and $ac -ne $search) { $done = $false }   # satır içi düzenleme, ayarlar
+    elseif ($pSet.Visible) { if ($k -eq 'Escape') { Hide-Settings } else { $done = $false } }
+    elseif ($drag.on) { if ($k -eq 'Escape') { $drag.on = $false; $script:dropTab = -1; $list.Cursor = $arrow; $list.Invalidate(); $side.Invalidate() } }
+    elseif ($e.Control -and $k -eq 'Tab') { Step-Tab $(if ($e.Shift) { -1 } else { 1 }) }
+    elseif ($e.Control -and $k -ge 'D1' -and $k -le 'D9') { $t = [int]$k - [int][Windows.Forms.Keys]::D1; if ($t -lt $tabOrder.Count) { Switch-Tab $tabOrder[$t] } }
+    elseif ($e.Control -and $k -eq 'T') { New-Tab }
+    elseif ($e.Control -and $k -eq 'N') { $bNew.PerformClick() }
+    elseif ($e.Control -and $k -eq 'O') { $bAdd.PerformClick() }
+    elseif ($e.Control -and $e.Shift -and $k -eq 'Enter') { Open-Many $rows }
+    elseif ($e.Control -and $k -eq 'P' -and $it) { Set-Pin $it (-not $it.Pin) }
+    elseif ($ac -eq $search) {
+        if ($k -eq 'Escape') { if ($search.Text) { $search.Text = '' } else { [void]$list.Focus() } }
+        elseif ($k -in 'Up', 'Down') { Select-Row ($sel + $(if ($k -eq 'Up') { -1 } else { 1 })) }
+        elseif ($k -eq 'Enter') { Open-Claude $it $(if ($e.Shift) { '--continue' } else { $null }) }
+        else { $done = $false } }
+    elseif ($ac -eq $side) {
+        if ($k -in 'Up', 'Down') { Step-Tab $(if ($k -eq 'Up') { -1 } else { 1 }) } elseif ($k -in 'Enter', 'Right') { [void]$list.Focus() }
+        elseif ($k -eq 'F2') { Start-TabEdit $curTab } else { $done = $false } }
+    elseif ($ac -ne $list) { $done = $false }
+    elseif ($e.Alt -and $k -in 'Up', 'Down' -and $it -and -not $query) { Move-Row $sel $(if ($k -eq 'Up') { $sel - 1 } else { $sel + 2 }) }
+    elseif ($k -in 'Up', 'Down', 'Home', 'End', 'PageUp', 'PageDown') {
+        Select-Row $(switch ($k) { 'Up' { $sel - 1 } 'Down' { $sel + 1 } 'Home' { 0 } 'End' { $rows.Count - 1 } 'PageUp' { $sel - 5 } 'PageDown' { $sel + 5 } }) }
+    elseif ($k -eq 'Left') { [void]$side.Focus() }
+    elseif ($k -eq 'Enter' -and $it) { Open-Claude $it $(if ($e.Shift) { '--continue' } else { $null }) }
+    elseif ($k -eq 'F2' -and $it) { Start-RowEdit }
+    elseif ($k -eq 'Delete' -and $it) { $mDel.PerformClick() }
+    elseif (($k -eq 'Apps' -or ($k -eq 'F10' -and $e.Shift)) -and $it) { Show-RowMenu }
+    elseif ($k -eq 'Escape' -and $query) { $search.Text = '' }
+    else { $done = $false }
+    if ($done) { $e.Handled = $true; $e.SuppressKeyPress = $true } })
+# listede yazmaya başlamak aramaya geçer
+$f.Add_KeyPress({ param($s, $e)
+    if ($f.ActiveControl -in $list, $side -and -not [char]::IsControl($e.KeyChar) -and $e.KeyChar -ne ' ') {
+        [void]$search.Focus(); $search.Text += $e.KeyChar; $search.SelectionStart = $search.Text.Length; $e.Handled = $true } })
+
+$f.Controls.AddRange(@($list, $bAll, $bSort, $bAdd, $bNew, $side))
+
+# ---------- ayarlar ----------
+$pSet = New-Object Windows.Forms.Panel -Property @{ Left = $sideW; Top = 0; Width = $W - $sideW; Height = $H; Anchor = 'Top,Bottom,Left,Right'; AutoScroll = $true; BackColor = $pal.bg; Visible = $false }
+Set-DoubleBuffer $pSet; if ($pal.dark) { [ClUI]::DarkScroll($pSet) }
+function Show-Settings { End-Edit $true; $pSet.Visible = $true; $pSet.BringToFront(); $side.Invalidate(); [void]$pSet.Focus() }
+function Hide-Settings { if ($pSet.Visible) { $pSet.Visible = $false; $side.Invalidate(); [void]$list.Focus() } }
 function Restart-Panel([string]$a) {
-    Start-Process powershell.exe -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`" $a"; $f.Close()
+    # eski pencere, yenisi açılıp öne gelene kadar açık kalır (yoksa yeni pencere arkada açılıp "kapandı" gibi görünüyordu)
+    Save-Bounds; Stop-Instance; [void][ClUI]::AllowSetForegroundWindow(-1); $f.UseWaitCursor = $true; $script:restartAt = Get-Date
+    Start-Process powershell.exe -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`" $a"
 }
+$sx = 36; $cx = [int](250 * $scale); $cw = 380; $sy = 24
+$pSet.Controls.Add((New-Text $L.settings $sx $sy $fTitle)); $sy += 64
+function Add-Section([string]$t) {
+    if ($script:sy -gt 100) { $pSet.Controls.Add((New-Object Windows.Forms.Label -Property @{ Left = $sx; Top = $script:sy - 18; Width = $cx + $cw - $sx; Height = 1; BackColor = $pal.line })) }
+    $pSet.Controls.Add((New-Text $t $sx $script:sy $fCap $pal.muted)); $script:sy += 30
+}
+function Add-Row([string]$label, [scriptblock]$make, [int]$h = 46) { $pSet.Controls.Add((New-Text $label $sx ($script:sy + 7))); & $make $script:sy; $script:sy += $h }
+$restart = { Restart-Panel '-Settings' }
 
-# ---------- ayarlar ekranı ----------
-$pSet = New-Screen
-$back = New-Flat '←' 12 14 34 $bg 'Top,Left' 34
-$back.ForeColor = $fg; $back.Font = New-Object Drawing.Font 'Segoe UI', 13; $back.FlatAppearance.MouseOverBackColor = $card
-$back.Add_Click({ $pSet.Visible = $false })
-$fSec = New-Object Drawing.Font 'Segoe UI Semibold', 10.5
-$pSet.Controls.AddRange(@($back, (New-Text $L.settings 50 15 (New-Object Drawing.Font 'Segoe UI Semibold', 16)),
-    (New-Text $L.language 20 84 $fSec), (New-Text $L.openMode 20 176 $fSec), (New-Text $L.root 20 268 $fSec),
-    (New-Text $L.projDesc 20 292 $fPath $muted)))
-$i = 0
-foreach ($o in @(@('tr', 'Türkçe'), @('en', 'English'))) {
-    $b = New-Flat $o[1] (20 + 210 * $i++) 112 200 $(if ($o[0] -eq $lang) { $accent } else { $card }); $b.Tag = $o[0]
-    # dil değişince yeniden başlat: tüm metinleri tek tek güncellemekten basit
-    $b.Add_Click({ param($s) if ($s.Tag -ne $lang) { Set-Pref Lang $s.Tag; Restart-Panel '-Settings' } })
-    $pSet.Controls.Add($b)
-}
-$i = 0
-$modeBtns = foreach ($o in @(@('', $L.newConv), @('--continue', $L.contConv))) {
-    $b = New-Flat $o[1] (20 + 210 * $i++) 204 200 $(if ($o[0] -eq $openFlags) { $accent } else { $card }); $b.Tag = $o[0]
-    $b.Add_Click({ param($s) Set-Pref OpenMode $s.Tag; $script:openFlags = $s.Tag
-        foreach ($m in $modeBtns) { $m.BackColor = $(if ($m.Tag -eq $s.Tag) { $accent } else { $card }) } })
-    $pSet.Controls.Add($b); $b
-}
-$pathBox = New-Object Windows.Forms.Label -Property @{ Text = $projRoot; Left = 20; Top = 318; Width = 290; Height = 38; BackColor = $card; ForeColor = $fg
-    TextAlign = 'MiddleLeft'; AutoEllipsis = $true; Padding = '10,0,6,0'; Anchor = 'Top,Left,Right' }
-$bPath = New-Flat $L.change 320 318 120 $card 'Top,Right'
-$bPath.Add_Click({ $p = Pick-Folder $L.root $projRoot; if ($p) { Set-Pref ProjRoot $p; $script:projRoot = $p; $pathBox.Text = $p } })
-$bIntro = New-Flat $L.showIntro 20 400 200 $card
-$bIntro.Add_Click({ Show-Screen $pIntro })
-$link = New-Object Windows.Forms.LinkLabel -Property @{ Text = 'Claunchpad  ·  github.com/efesengul/claunchpad'; Left = 20; Top = 588; AutoSize = $true
-    Anchor = 'Bottom,Left'; LinkColor = $muted; ActiveLinkColor = $accent; LinkBehavior = 'HoverUnderline' }
+Add-Section $L.secLook
+Add-Row $L.theme { param($y) New-Choice $pSet $cx $y $cw @(@('dark', $L.thDark), @('graphite', $L.thGraphite), @('light', $L.thLight)) $themeName { param($v) if ($v -ne $themeName) { Set-Pref Theme $v; & $restart } } }
+Add-Row $L.accentLbl { param($y) $x = $cx
+    foreach ($c in $accents) {
+        $b = New-Btn '' $x $y 30 30 'Top,Left' 'default'; $b.Radius = 15; $b.Bg = $c; $b.BgHover = [ClUI]::Mix($c, $white, 0.15); $b.Tag = $c
+        $b.Line = $(if ($c.ToArgb() -eq $accent.ToArgb()) { $pal.fg } else { $none }); $b.LineWidth = 2; $b.AccessibleName = ConvertTo-Hex $c
+        $b.Add_Click({ param($s) if ($s.Tag.ToArgb() -ne $accent.ToArgb()) { Set-Pref Accent (ConvertTo-Hex $s.Tag); & $restart } }); $pSet.Controls.Add($b); $x += 40
+    } }
+Add-Row $L.density { param($y) New-Choice $pSet $cx $y $cw @(@('comfy', $L.dComfy), @('compact', $L.dCompact)) $(if ($compact) { 'compact' } else { 'comfy' }) { param($v) if (($v -eq 'compact') -ne $compact) { Set-Pref Density $v; & $restart } } }
+Add-Row $L.fontSize { param($y) New-Choice $pSet $cx $y $cw @(@('s', $L.fsS), @('m', $L.fsM), @('l', $L.fsL)) $(if ($fsKey -in 's', 'l') { $fsKey } else { 'm' }) { param($v) if ($v -ne $(if ($fsKey -in 's', 'l') { $fsKey } else { 'm' })) { Set-Pref FontSize $v; & $restart } } }
+$sy += 22
+Add-Section $L.secBeh
+Add-Row $L.openMode { param($y) New-Choice $pSet $cx $y $cw @(@('', $L.newConv), @('--continue', $L.contConv)) $openFlags { param($v) Set-Pref OpenMode $v; $script:openFlags = $v } }
+Add-Row $L.sortLbl { param($y) $n = $L.sortNames -split '\|'; New-Choice $pSet $cx $y $cw @(@('manual', $n[0]), @('recent', $n[1]), @('name', $n[2])) $sortMode { param($v) Set-Sort $v } }
+$onOff = @(@('1', $L.on), @('0', $L.off))
+Add-Row $L.hotkey { param($y) New-Choice $pSet $cx $y $cw $onOff $(if ($hotkeyOn) { '1' } else { '0' }) { param($v) Set-Pref Hotkey $v; $script:hotkeyOn = $v -eq '1'; Update-Hotkey } }
+Add-Row $L.trayLbl { param($y) New-Choice $pSet $cx $y $cw $onOff $(if ($trayOn) { '1' } else { '0' }) { param($v) Set-Pref Tray $v; $script:trayOn = $v -eq '1'; $trayIcon.Visible = $trayOn } }
+$startLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Claunchpad.lnk'
+Add-Row $L.startup { param($y) New-Choice $pSet $cx $y $cw $onOff $(if (Test-Path -LiteralPath $startLnk) { '1' } else { '0' }) { param($v)
+    if ($v -eq '1') { $s = $shell.CreateShortcut($startLnk); $s.TargetPath = 'powershell.exe'; $s.WorkingDirectory = $PSScriptRoot
+        $s.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Tray"; if ($claudeExe) { $s.IconLocation = "$claudeExe,0" }; $s.Save() }
+    else { Remove-Item -LiteralPath $startLnk -ErrorAction SilentlyContinue } } }
+$sy += 22
+Add-Section $L.secGen
+Add-Row $L.language { param($y) New-Choice $pSet $cx $y $cw @(@('tr', 'Türkçe'), @('en', 'English')) $lang { param($v) if ($v -ne $lang) { Set-Pref Lang $v; & $restart } } }   # dil: yeniden başlat, tek tek güncellemekten basit
+Add-Row $L.root { param($y) $script:pathBox = New-Input $pSet $cx $y ($cw - 104) 32; $pathBox.Text = $projRoot; $pathBox.ReadOnly = $true
+    $b = New-Btn $L.change ($cx + $cw - 96) $y 96 32; $pSet.Controls.Add($b)
+    $b.Add_Click({ $p = Pick-Folder $L.root $projRoot; if ($p) { Set-Pref ProjRoot $p; $script:projRoot = $p; $pathBox.Text = $p } }) } 30
+$pSet.Controls.Add((New-Text $L.projDesc $cx $sy $fSub $pal.muted)); $sy += 34
+Add-Row $L.showIntro { param($y) $b = New-Btn $L.show $cx $y 120 32; $b.Add_Click({ Show-Screen $pIntro }); $pSet.Controls.Add($b) }
+$sy += 22
+Add-Section $L.secKeys
+foreach ($ln in $L.keys -split "`n") { $kv = $ln -split '\|'
+    $pSet.Controls.Add((New-Text $kv[0] $sx $sy $fBtn $pal.fg)); $pSet.Controls.Add((New-Text $kv[1] $cx $sy $fSide $pal.muted)); $sy += 28 }
+$sy += 24
+$link = New-Object Windows.Forms.LinkLabel -Property @{ Text = 'Claunchpad V2  ·  github.com/efesengul/claunchpad'; Left = $sx; Top = $sy; AutoSize = $true; BackColor = 'Transparent'
+    LinkColor = $pal.muted; ActiveLinkColor = $accent; LinkBehavior = 'HoverUnderline'; Font = $fSub }
 $link.Add_LinkClicked({ Start-Process 'https://github.com/efesengul/claunchpad' })
-$pSet.Controls.AddRange(@($pathBox, $bPath, $bIntro, $link))
+$pSet.Controls.Add($link); $pSet.Controls.Add((New-Object Windows.Forms.Label -Property @{ Left = $sx; Top = $sy + 30; Width = 10; Height = 24 }))   # alt boşluk
+$f.Controls.Add($pSet)
 
 # ---------- karşılama ekranı (ilk açılış) ----------
-$pIntro = New-Screen
-$logo = New-Object Windows.Forms.PictureBox -Property @{ Image = $app; SizeMode = 'Zoom'; Left = 174; Top = 96; Width = 112; Height = 112; Anchor = 'Top' }
-$bStart = New-Flat $L.start 130 470 200 $accent 'Top' 46
-$bStart.Font = New-Object Drawing.Font 'Segoe UI Semibold', 10.5
-$bStart.Add_Click({ Set-Pref IntroSeen 1; $pIntro.Visible = $false })
-$fFeat = New-Object Drawing.Font 'Segoe UI', 9.75
-$pIntro.Controls.AddRange(@($logo, (New-Center 'Claunchpad' 222 48 (New-Object Drawing.Font 'Segoe UI Semibold', 24) $fg 460),
-    (New-Center $L.introDesc 274 46 (New-Object Drawing.Font 'Segoe UI', 10.5) $muted 460),
-    (New-Center $L.introF1 344 24 $fFeat $fg 460), (New-Center $L.introF2 370 24 $fFeat $fg 460), (New-Center $L.introF3 396 24 $fFeat $fg 460), $bStart))
-
-function Refresh-List {
-    $list.Items.Clear(); $icons.Clear()
-    foreach ($it in Get-Items | Where-Object { $_.Tab -eq $curTab }) {   # yalnız açık sekmenin projeleri
-        if (-not $it.Exists) {                                   # otomatik onar
-            $found = Find-Moved $it.Dir
-            if ($found) { Update-Location $it.Dir $found; $it.Dir = $found; $it.Exists = $true }
-        }
-        $icons[$it.Lnk] = Get-IconBitmap $it.Icon 48
-        [void]$list.Items.Add($it)
-    }
-    $none = $list.Items.Count -eq 0; $empty.Visible = $none; $wrap.Visible = -not $none   # Visible okuması pencere açılmadan hep false
-}
-
-# satır içi düğmeler; liste kaydırma çubuğu kadar geniş olduğundan görünen genişlik $wrap'tan alınır
-$fBtn = New-Object Drawing.Font 'Segoe UI Semibold', 9
-$fBadge = New-Object Drawing.Font 'Segoe UI', 7.5, ([Drawing.FontStyle]::Bold)
-function Get-RowButtons([Drawing.Rectangle]$r) {
-    $right = [Math]::Min($r.Right, $wrap.ClientSize.Width) - 14; $y = $r.Y + 18
-    @{ Run = New-Object Drawing.Rectangle ($right - 84), $y, 84, 30
-       Dir = New-Object Drawing.Rectangle ($right - 84 - 8 - 70), $y, 70, 30
-       Test = New-Object Drawing.Rectangle ($right - 84 - 8 - 70 - 8 - 52), $y, 52, 30 }
-}
-
-$list.Add_DrawItem({ param($s, $e)
-    if ($e.Index -lt 0) { return }
-    $it = $list.Items[$e.Index]; $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
-    $r = $e.Bounds; $g.FillRectangle((New-Object Drawing.SolidBrush $bg), $r)
-    $isSel = ($e.State -band [Windows.Forms.DrawItemState]::Selected) -ne 0
-    $box = New-Object Drawing.Drawing2D.GraphicsPath
-    $w = [Math]::Min($r.Width, $wrap.ClientSize.Width) - 4; $h = $r.Height - 6; $x = $r.X + 2; $y = $r.Y + 3; $rad = 10
-    $box.AddArc($x, $y, 2 * $rad, 2 * $rad, 180, 90); $box.AddArc($x + $w - 2 * $rad, $y, 2 * $rad, 2 * $rad, 270, 90)
-    $box.AddArc($x + $w - 2 * $rad, $y + $h - 2 * $rad, 2 * $rad, 2 * $rad, 0, 90); $box.AddArc($x, $y + $h - 2 * $rad, 2 * $rad, 2 * $rad, 90, 90)
-    $g.FillPath((New-Object Drawing.SolidBrush ($(if ($it.Tab) { Get-TabCol $it.Tab $(if ($isSel) { 0.56 } else { 0.43 }) } elseif ($isSel) { $sel } else { $card }))), $box)
-    if ($icons[$it.Lnk]) { $g.DrawImage($icons[$it.Lnk], $x + 10, $y + 6, 48, 48) }
-    $textW = $w - 84 - 230
-    $g.DrawString($it.Name, $fTitle, (New-Object Drawing.SolidBrush $fg), (New-Object Drawing.RectangleF ($x + 70), ($y + 8), $textW, 24),
-        (New-Object Drawing.StringFormat -Property @{ Trimming = 'EllipsisCharacter'; FormatFlags = 'NoWrap' }))
-    $sub = if ($it.Exists) { $it.Dir -replace [regex]::Escape($HOME), '~' } else { $L.missing }
-    $tr = New-Object Drawing.RectangleF ($x + 72), ($y + 34), $textW, 18
-    # hesap rozeti: hesap adının baş harfi (R / H gibi)
-    $acc = "$($tabNames[$it.Tab])?"; $bb = New-Object Drawing.RectangleF $tr.X, ($tr.Y + 1), 16, 16
-    $g.FillEllipse((New-Object Drawing.SolidBrush (Get-TabCol $it.Tab)), $bb)
-    $g.DrawString($acc.Substring(0, 1).ToUpper(), $fBadge, [Drawing.Brushes]::White, $bb, (New-Object Drawing.StringFormat -Property @{ Alignment = 'Center'; LineAlignment = 'Center' }))
-    $tr.X += 22; $tr.Width -= 22
-    $g.DrawString($sub, $fPath, (New-Object Drawing.SolidBrush ($(if ($it.Exists) { $muted } else { $bad }))), $tr,
-        (New-Object Drawing.StringFormat -Property @{ Trimming = 'EllipsisPath'; FormatFlags = 'NoWrap' }))
-    $btn = Get-RowButtons $r
-    $center = New-Object Drawing.StringFormat -Property @{ Alignment = 'Center'; LineAlignment = 'Center' }
-    $alpha = if ($it.Exists) { 255 } else { 70 }
-    foreach ($b in @(@($btn.Test, [Drawing.Color]::FromArgb($alpha, 52, 110, 82), $L.test), @($btn.Dir, [Drawing.Color]::FromArgb($alpha, 70, 66, 60), $L.folder), @($btn.Run, [Drawing.Color]::FromArgb($alpha, $accent), 'Claude ▶'))) {
-        $p = New-Object Drawing.Drawing2D.GraphicsPath; $bx = $b[0]; $br = 8
-        $p.AddArc($bx.X, $bx.Y, 2 * $br, 2 * $br, 180, 90); $p.AddArc($bx.Right - 2 * $br, $bx.Y, 2 * $br, 2 * $br, 270, 90)
-        $p.AddArc($bx.Right - 2 * $br, $bx.Bottom - 2 * $br, 2 * $br, 2 * $br, 0, 90); $p.AddArc($bx.X, $bx.Bottom - 2 * $br, 2 * $br, 2 * $br, 90, 90)
-        $g.FillPath((New-Object Drawing.SolidBrush $b[1]), $p)
-        $g.DrawString($b[2], $fBtn, (New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb($alpha, 255, 255, 255))), [Drawing.RectangleF]$bx, $center)
-    }
+$pIntro = New-Object Windows.Forms.Panel -Property @{ Size = $f.ClientSize; Anchor = 'Top,Bottom,Left,Right'; BackColor = $pal.bg; Visible = $false }
+Set-DoubleBuffer $pIntro
+$bStart = New-Btn $L.start 0 0 220 44 'None' 'primary'; $bStart.Font = New-Font 10.5 'Segoe UI Semibold'
+$bStart.Add_Click({ Set-Pref IntroSeen 1; $pIntro.Visible = $false; [void]$list.Focus() })
+$pIntro.Controls.Add($bStart)
+function Get-IntroTop { [int]($pIntro.Height / 2) - 200 }
+function Set-IntroBtn { $bStart.Left = [int](($pIntro.Width - $bStart.Width) / 2); $bStart.Top = (Get-IntroTop) + 336 }
+$pIntro.Add_Resize({ Set-IntroBtn })
+$pIntro.Add_Paint({ param($s, $e)
+    $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.InterpolationMode = 'HighQualityBicubic'; $w = $pIntro.Width; $y = Get-IntroTop
+    $g.DrawImage($app, (RF ($w / 2 - 36) $y 72 72))
+    [ClUI]::Text($g, 'Claunchpad', $fBig, (RF 0 ($y + 88) $w 46), $pal.fg, $tfC)
+    $yy = $y + 140; foreach ($line in $L.introDesc -split "`n") { [ClUI]::Text($g, $line, $fSide, (RF 0 $yy $w 22), $pal.muted, $tfC); $yy += 22 }
+    $feats = @(@($glyph.play, $L.introF1), @($glyph.hist, $L.introF2), @($glyph.key, $L.introF3))
+    $bw = ($feats | ForEach-Object { [ClUI]::Width($_[1], $fSide) } | Measure-Object -Maximum).Maximum + 44; $bx = ($w - $bw) / 2; $yy = $y + 214
+    foreach ($ft in $feats) {
+        [ClUI]::Fill($g, (RF $bx ($yy + 2) 28 28), 7, [ClUI]::Alpha($accent, 40)); [ClUI]::Text($g, $ft[0], $fIcoS, (RF $bx ($yy + 3) 28 28), $accent, $tfC)
+        [ClUI]::Text($g, $ft[1], $fSide, (RF ($bx + 42) $yy ($bw - 42) 32), $pal.fg, $tfL); $yy += 36 }
 })
-$list.Add_Resize({ $list.Invalidate() })
-function Sel { $list.SelectedItem }
-# VB InputBox Ctrl+A'yı tanımıyor; bu yüzden kendi küçük giriş penceremiz
+$f.Controls.Add($pIntro)
+function Show-Screen($p) { $p.Visible = $true; $p.BringToFront(); Set-IntroBtn }
+
+# ---------- veri ----------
+$gitExe = (Get-Command git.exe -ErrorAction SilentlyContinue).Source
+$gitDirty = [hashtable]::Synchronized(@{}); $gitSeen = 0
+# git status yavaş olabilir: arka planda, sonuç geldikçe liste yenilenir
+function Start-GitScan {
+    $dirs = @($allRows | Where-Object Branch | ForEach-Object Dir | Select-Object -Unique); if (-not $gitExe -or -not $dirs) { return }
+    $ps = [PowerShell]::Create().AddScript({ param($exe, $dirs, $out)
+        foreach ($d in $dirs) { $o = & $exe -C $d status --porcelain 2>$null; if ($LASTEXITCODE -eq 0) { $out[$d] = [bool]$o }; $out['#n'] = [int]$out['#n'] + 1 } })
+    $null = $ps.AddArgument($gitExe).AddArgument($dirs).AddArgument($gitDirty).BeginInvoke()   # shortcut: runspace kapatılmıyor; 30 sn'de bir tarama, sızıntı önemsiz
+}
+# ikon: masaüstü ikonundaki proje rozeti (logo ya da baş harf), köşeleri yumuşatılmış
+function Get-RowIcon([string]$ico) { $b = Get-IconBitmap $ico 256; $t = [ClUI]::Tile($b, (New-Object Drawing.Rectangle 112, 112, 140, 140), 64, 14); $b.Dispose(); $t }
+function Resort {
+    $keys = @(@{ Expression = { -not $_.Pin } }) + @(switch ($sortMode) { 'recent' { @{ Expression = 'Last'; Descending = $true }; @{ Expression = 'Name' } } 'name' { @{ Expression = 'Name' } } default { @{ Expression = 'Ord' }; @{ Expression = 'Name' } } })
+    $script:allRows = @($allRows | Sort-Object -Property $keys)
+}
+function Apply-Filter($keep) {
+    if (-not $keep) { $keep = (Sel).Lnk }
+    $q = $search.Text.Trim(); $script:query = $q
+    $script:rows = @(if ($q) { $allRows | Where-Object { $_.Name.IndexOf($q, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $_.Dir.IndexOf($q, [StringComparison]::OrdinalIgnoreCase) -ge 0 } }
+                     else { $allRows | Where-Object { $_.Tab -eq $curTab } })
+    $script:sel = $(if (-not $rows.Count) { -1 } elseif ($q) { 0 } else { [Math]::Max(0, [array]::IndexOf(@($rows | ForEach-Object Lnk), $keep)) })
+    $e = -not $rows.Count -and -not $q; $eAdd.Visible = $e; $eNew.Visible = $e; $bAll.Enabled = [bool]$rows.Count
+    Set-Scroll $scroll; if ($sel -ge 0) { Select-Row $sel }; $side.Invalidate(); $f.Invalidate()
+}
+function Refresh-List($keep) {
+    if (-not $keep) { $keep = (Sel).Lnk }
+    $pins = @(([string](Get-Pref Pins)) -split "`n" | Where-Object { $_ }); $order = @(([string](Get-Pref Order)) -split "`n" | Where-Object { $_ })
+    $items = @(Get-Items)
+    foreach ($it in $items) {
+        if (-not $it.Exists) { $found = Find-Moved $it.Dir; if ($found) { Update-Location $it.Dir $found; $it.Dir = $found; $it.Exists = $true } }   # otomatik onar
+        $last = Get-LastUsed $it.Dir $it.Acc; if ($launched[$it.Lnk] -gt $last) { $last = $launched[$it.Lnk] }
+        $o = [array]::IndexOf($order, $it.Name)
+        $it | Add-Member -NotePropertyMembers @{ Pin = $it.Name -in $pins; Ord = $(if ($o -ge 0) { $o } else { 99999 }); Last = $last; Branch = $(if ($it.Exists) { Get-GitBranch $it.Dir }) }
+        if (-not $icons[$it.Icon]) { $icons[$it.Icon] = Get-RowIcon $it.Icon }
+        if ($it.Tab -notin $tabOrder) { [void]$tabOrder.Add($it.Tab); if ($it.Tab -ge $tabCount) { $script:tabCount = $it.Tab + 1 } }   # silinmiş/bilinmeyen sekmedeki proje kaybolmasın
+    }
+    $script:allRows = $items; Resort
+    $script:tabCounts = @{}; foreach ($it in $allRows) { $tabCounts[$it.Tab]++ }
+    $script:lastRefresh = Get-Date
+    Apply-Filter $keep; Start-GitScan
+}
 function Read-Text([string]$prompt, [string]$title, [string]$text) {
-    $d = New-Object Windows.Forms.Form -Property @{ Text = $title; FormBorderStyle = 'FixedDialog'; MinimizeBox = $false; MaximizeBox = $false
-        StartPosition = 'CenterParent'; ShowInTaskbar = $false; ClientSize = (New-Object Drawing.Size 380, 128); Font = (New-Object Drawing.Font 'Segoe UI', 9) }
-    $tb = New-Object Windows.Forms.TextBox -Property @{ Text = $text; Left = 12; Top = 54; Width = 356 }
-    $tb.Add_KeyDown({ param($s, $e) if ($e.Control -and $e.KeyCode -eq 'A') { $s.SelectAll(); $e.SuppressKeyPress = $true } })
-    $ok = New-Object Windows.Forms.Button -Property @{ Text = $L.ok; DialogResult = 'OK'; Left = 212; Top = 90; Width = 75 }
-    $no = New-Object Windows.Forms.Button -Property @{ Text = $L.cancel; DialogResult = 'Cancel'; Left = 293; Top = 90; Width = 75 }
-    $d.Controls.AddRange(@((New-Object Windows.Forms.Label -Property @{ Text = $prompt; Left = 12; Top = 8; Width = 356; Height = 42 }), $tb, $ok, $no))
-    $d.AcceptButton = $ok; $d.CancelButton = $no
+    $d = New-Dialog $title 420 150
+    $d.Controls.Add((New-Text $prompt 18 16 $fSide))
+    $tb = New-Input $d 18 46 384 36; $tb.Text = $text
+    $ok = New-Btn $L.ok 212 100 92 34 'Top,Left' 'primary'; $ok.DialogResult = 'OK'
+    $no = New-Btn $L.cancel 310 100 92 34; $no.DialogResult = 'Cancel'
+    $d.Controls.AddRange(@($ok, $no)); $d.AcceptButton = $ok; $d.CancelButton = $no; $script:rtb = $tb; $d.Add_Shown({ [void]$rtb.Focus(); $rtb.SelectAll() })
     if ($d.ShowDialog($f) -eq 'OK') { $tb.Text }
     $d.Dispose()
 }
-
+function New-Dialog([string]$title, [int]$w, [int]$h) {
+    $d = New-Object Windows.Forms.Form -Property @{ Text = $title; FormBorderStyle = 'FixedDialog'; MinimizeBox = $false; MaximizeBox = $false; StartPosition = 'CenterParent'
+        ShowInTaskbar = $false; ClientSize = (New-Object Drawing.Size $w, $h); Font = $fSide; BackColor = $pal.bg; ForeColor = $pal.fg }
+    $d.Add_HandleCreated({ param($s) Set-Title $s.Handle }); $d
+}
 function Pick-Folder($desc, $start) {
     $d = New-Object Windows.Forms.FolderBrowserDialog -Property @{ Description = $desc; SelectedPath = $start }
     if ($d.ShowDialog($f) -eq 'OK') { $d.SelectedPath }
 }
-function Try-Do([scriptblock]$sb) { try { & $sb } catch { [void][Windows.Forms.MessageBox]::Show($f, $_.Exception.Message, $L.oops, 'OK', 'Warning') }; Refresh-List }
+function Try-Do([scriptblock]$sb) {
+    $f.UseWaitCursor = $true
+    try { & $sb } catch { [void][Windows.Forms.MessageBox]::Show($f, $_.Exception.Message, $L.oops, 'OK', 'Warning') } finally { $f.UseWaitCursor = $false }
+    Refresh-List
+}
+# proje başına başlatma ayarları
+$launchCtx = @{ mode = '*' }
+function Show-Launch($it) {
+    $ln = Get-Launch $it.Name; $m = Get-Pref "Mode:$($it.Name)"; $launchCtx.mode = $(if ($null -eq $m) { '*' } else { [string]$m })
+    $d = New-Dialog ($L.launchTitle -f $it.Name) 480 372
+    $d.Controls.Add((New-Text $L.lMode 20 18 $fSideB))
+    New-Choice $d 20 44 440 @(@('*', $L.lDefault), @('', $L.lNew), @('--continue', $L.lCont), @('--resume', $L.lPick)) $launchCtx.mode { param($v) $launchCtx.mode = $v }
+    $d.Controls.Add((New-Text $L.lArgs 20 96 $fSideB)); $ta = New-Input $d 20 122 440 34; $ta.Text = $ln.Args
+    $d.Controls.Add((New-Text $L.lEnv 20 170 $fSideB)); $te = New-Input $d 20 196 440 84 -Multi; $te.Text = $ln.Env -replace '\r?\n', "`r`n"
+    $d.Controls.Add((New-Text $L.lNote 20 290 $fSub $pal.muted))
+    $ok = New-Btn $L.ok 272 322 92 34 'Top,Left' 'primary'; $ok.DialogResult = 'OK'; $no = New-Btn $L.cancel 368 322 92 34; $no.DialogResult = 'Cancel'
+    $d.Controls.AddRange(@($ok, $no)); $d.CancelButton = $no
+    if ($d.ShowDialog($f) -eq 'OK') {
+        if ($launchCtx.mode -eq '*') { Remove-Pref "Mode:$($it.Name)" } else { Set-Pref "Mode:$($it.Name)" $launchCtx.mode }
+        foreach ($kv in @(@('Args', $ta.Text.Trim()), @('Env', ($te.Text.Trim() -replace '\r\n', "`n")))) { if ($kv[1]) { Set-Pref "$($kv[0]):$($it.Name)" $kv[1] } else { Remove-Pref "$($kv[0]):$($it.Name)" } }
+        Try-Do { Set-Shortcut $it.Dir $it.Name $it.Tab }   # masaüstü kısayolu da aynı ayarlarla açılsın
+    }
+    $d.Dispose()
+}
 
-$menu = New-Object Windows.Forms.ContextMenuStrip -Property @{ ShowImageMargin = $false; Font = (New-Object Drawing.Font 'Segoe UI', 9.5) }
-function Add-Menu($text, [scriptblock]$sb) { $i = $menu.Items.Add($text); $i.Add_Click($sb); $i }
-$mOpen = Add-Menu $L.mOpen { $it = Sel; Start-Claude $it.Dir $it.Name '' $it.Acc $it.Tab }
-$mCont = Add-Menu $L.mCont { $it = Sel; Start-Claude $it.Dir $it.Name '--continue' $it.Acc $it.Tab }
-$mPick = Add-Menu $L.mPick { $it = Sel; Start-Claude $it.Dir $it.Name '--resume' $it.Acc $it.Tab }
-$mExp  = Add-Menu $L.mExp { Start-Process explorer.exe (Sel).Dir }
-$mCode = if (Get-Command code -ErrorAction SilentlyContinue) { Add-Menu $L.mCode { Start-Process code -ArgumentList "`"$((Sel).Dir)`"" -WindowStyle Hidden } }
-$mCopy = Add-Menu $L.mCopy { [Windows.Forms.Clipboard]::SetText((Sel).Dir) }
+# ---------- proje menüsü (sağ tık, ⋯, Menü tuşu) ----------
+$menu = New-Object Windows.Forms.ContextMenuStrip -Property @{ ShowImageMargin = $false; Font = $fMenu }
+function Add-Menu($text, [scriptblock]$sb, $keys) { $i = $menu.Items.Add($text); $i.Add_Click($sb); if ($keys) { $i.ShortcutKeyDisplayString = $keys }; $i }
+$mOpen = Add-Menu $L.mOpen { Open-Claude (Sel) '' } 'Enter'
+$mOpen.Font = New-Object Drawing.Font $fMenu, ([Drawing.FontStyle]::Bold)
+$mCont = Add-Menu $L.mCont { Open-Claude (Sel) '--continue' } 'Shift+Enter'
+$mPick = Add-Menu $L.mPick { Open-Claude (Sel) '--resume' }
+$mTest = Add-Menu $L.test { Open-Test (Sel) }
 [void]$menu.Items.Add('-')
-$mRen  = Add-Menu $L.mRen { $it = Sel
-    $n = Read-Text $L.newName $L.mRen $it.Name
-    if ($n -and $n -ne $it.Name) { Try-Do { Remove-Item -LiteralPath $it.Lnk; Set-Shortcut $it.Dir $n $it.Tab } } }
-$mLogo = Add-Menu $L.mLogo { $it = Sel
-    $d = New-Object Windows.Forms.OpenFileDialog -Property @{ Filter = "$($L.image)|*.png;*.jpg;*.jpeg;*.bmp"; InitialDirectory = $it.Dir }
-    if ($d.ShowDialog($f) -eq 'OK') { Try-Do { Copy-Item -LiteralPath $d.FileName (Join-Path $iconDir "$($it.Name)-logo.png") -Force
-        Remove-Item -LiteralPath (Join-Path $iconDir "$($it.Name)-nologo") -ErrorAction SilentlyContinue; Set-Shortcut $it.Dir $it.Name $it.Tab } } }
+$mPin  = Add-Menu $L.mPin { $it = Sel; Set-Pin $it (-not $it.Pin) } 'Ctrl+P'
+$mRen  = Add-Menu $L.mRen { Start-RowEdit } 'F2'
+$mLogo = Add-Menu $L.mLogo { Pick-Logo (Sel) }
 $mLetter = Add-Menu $L.mLetter { $it = Sel
     Try-Do { Remove-Item -LiteralPath (Join-Path $iconDir "$($it.Name)-logo.png") -ErrorAction SilentlyContinue
         $null = New-Item -ItemType File -Force (Join-Path $iconDir "$($it.Name)-nologo"); Set-Shortcut $it.Dir $it.Name $it.Tab } }
+$mCol  = $menu.Items.Add($L.mColor)
+$mLaunch = Add-Menu $L.mLaunch { Show-Launch (Sel) }
+[void]$menu.Items.Add('-')
+$mExp  = Add-Menu $L.mExp { Start-Process explorer.exe (Sel).Dir }
+$mCode = if (Get-Command code -ErrorAction SilentlyContinue) { Add-Menu $L.mCode { Start-Process code -ArgumentList "`"$((Sel).Dir)`"" -WindowStyle Hidden } }
+$mCopy = Add-Menu $L.mCopy { [Windows.Forms.Clipboard]::SetText((Sel).Dir) }
 $mAlt  = $menu.Items.Add($L.mAlt)   # alt menü: diğer sekmeler, açılırken doldurulur
-$mMove = Add-Menu $L.mMove { $it = Sel
-    $p = Pick-Folder ($L.moveTo -f $it.Name) $projRoot
-    if ($p) { Try-Do { Move-Project $it.Dir $p | Out-Null } } }
-$mRel  = Add-Menu $L.mRel { $it = Sel
-    $p = Pick-Folder ($L.relTo -f $it.Name) $projRoot
-    if ($p) { Try-Do { Update-Location $it.Dir $p } } }
+$mMove = Add-Menu $L.mMove { $it = Sel; $p = Pick-Folder ($L.moveTo -f $it.Name) $projRoot; if ($p) { Try-Do { Move-Project $it.Dir $p | Out-Null } } }
+$mRel  = Add-Menu $L.mRel { $it = Sel; $p = Pick-Folder ($L.relTo -f $it.Name) $projRoot; if ($p) { Try-Do { Update-Location $it.Dir $p } } }
 [void]$menu.Items.Add('-')
 $mDel  = Add-Menu $L.mDel { $it = Sel
-    if ([Windows.Forms.MessageBox]::Show($f, ($L.delAsk -f $it.Name), $L.del, 'YesNo') -eq 'Yes') {
-        Try-Do { Remove-Item -LiteralPath $it.Lnk; Get-ChildItem -LiteralPath $iconDir -Filter "$($it.Name)-*.ico" | Remove-Item } } }
+    if ([Windows.Forms.MessageBox]::Show($f, ($L.delAsk -f $it.Name), $L.del, 'YesNo') -eq 'Yes') { Try-Do { Remove-Item -LiteralPath $it.Lnk; Remove-ProjectIcons $it.Name } } } 'Del'
 $menu.Add_Opening({ param($s, $e)
     $it = Sel; if (-not $it) { $e.Cancel = $true; return }
-    foreach ($m in $mOpen, $mCont, $mPick, $mExp, $mCode, $mCopy, $mMove, $mLogo, $mAlt) { if ($m) { $m.Enabled = $it.Exists } }
+    foreach ($m in $mOpen, $mCont, $mPick, $mTest, $mExp, $mCode, $mCopy, $mMove, $mLogo, $mLetter, $mAlt, $mLaunch, $mRen) { if ($m) { $m.Enabled = $it.Exists } }
+    $mPin.Text = $(if ($it.Pin) { $L.mUnpin } else { $L.mPin })
     $mAlt.DropDownItems.Clear()
-    foreach ($a in 0..($tabCount - 1)) { if ($a -ne $it.Tab) {
-        $m = $mAlt.DropDownItems.Add($tabNames[$a]); $m.Tag = $a; $m.Add_Click({ param($s) $it = Sel; Try-Do { Move-ToTab $it $s.Tag } }) } }
+    foreach ($a in $tabOrder) { if ($a -ne $it.Tab) {
+        $m = $mAlt.DropDownItems.Add((Get-TabName $a), [ClUI]::Dot((Get-TabCol $a), 12)); $m.Tag = $a; $m.Add_Click({ param($s) $it = Sel; Try-Do { Move-ToTab $it $s.Tag } }) } }
+    $own = ConvertFrom-Hex (Get-Pref "Color:$($it.Name)")
+    Add-ColorItems $mCol $own $true { param($c) $it = Sel; if ($c) { Set-Pref "Color:$($it.Name)" (ConvertTo-Hex $c) } else { Remove-Pref "Color:$($it.Name)" }; Refresh-List }
     $mRel.Font = New-Object Drawing.Font $menu.Font, ($(if ($it.Exists) { 'Regular' } else { 'Bold' }))
 })
-$list.ContextMenuStrip = $menu
 
-$dragStart = $null; $dragItem = $null   # satırı sekmeye sürükleme
-$list.Add_MouseDown({ param($s, $e) $i = $list.IndexFromPoint($e.Location); if ($i -ge 0) { $list.SelectedIndex = $i }
-    $script:dragStart = $(if ($i -ge 0 -and $e.Button -eq 'Left' -and -not (Hit-Button $e.Location)) { $e.Location }) })
-$list.Add_MouseUp({ $script:dragStart = $null })
-$list.Add_DoubleClick({ $it = Sel; if ($it -and $it.Exists) { Start-Claude $it.Dir $it.Name $openFlags $it.Acc $it.Tab } })
-
-function Hit-Button($pt) {   # imleç hangi satırın hangi düğmesinde: @(öğe, 'Run'|'Dir'|'Test') ya da $null
-    $i = $list.IndexFromPoint($pt); if ($i -lt 0) { return }
-    $btn = Get-RowButtons $list.GetItemRectangle($i)
-    foreach ($k in 'Run', 'Dir', 'Test') { if ($btn[$k].Contains($pt)) { return , @($list.Items[$i], $k) } }
-}
-$list.Add_MouseClick({ param($s, $e)
-    if ($e.Button -ne 'Left') { return }
-    $h = Hit-Button $e.Location; if (-not $h -or -not $h[0].Exists) { return }
-    switch ($h[1]) {
-        'Run'  { Start-Claude $h[0].Dir $h[0].Name $openFlags $h[0].Acc $h[0].Tab }
-        'Dir'  { Start-Process explorer.exe $h[0].Dir }
-        'Test' { $f.Cursor = 'WaitCursor'; $t = Get-TestTarget $h[0].Dir; if ($t -and $t -notlike 'http*') { $t = Start-StaticServer $t }; $f.Cursor = 'Default'
-                 if ($t) { Start-Process $t } else { [void][Windows.Forms.MessageBox]::Show($f, $L.noTest, $L.test, 'OK', 'Information') } }
-    }
-})
-$list.Add_MouseMove({ param($s, $e)
-    $d = [Windows.Forms.SystemInformation]::DragSize
-    if ($dragStart -and $e.Button -eq 'Left' -and ([Math]::Abs($e.X - $dragStart.X) -gt $d.Width -or [Math]::Abs($e.Y - $dragStart.Y) -gt $d.Height)) {
-        $script:dragStart = $null; $script:dragItem = Sel
-        [void]$list.DoDragDrop($dragItem.Lnk, 'Move'); $script:dragItem = $null; return
-    }
-    $list.Cursor = $(if (Hit-Button $e.Location) { [Windows.Forms.Cursors]::Hand } else { [Windows.Forms.Cursors]::Default }) })
-$list.Add_KeyDown({ param($s, $e)
-    $it = Sel; if (-not $it) { return }
-    if ($e.KeyCode -eq 'Enter' -and $it.Exists) { Start-Claude $it.Dir $it.Name $(if ($e.Shift) { '--continue' } else { $openFlags }) $it.Acc $it.Tab }
-    if ($e.KeyCode -eq 'Delete') { $mDel.PerformClick() }
-    if ($e.KeyCode -eq 'F2') { $mRen.PerformClick() }
-})
-
-$btnAdd.Add_Click({ $p = Pick-Folder $L.pickAdd $projRoot; if ($p) { Try-Do { Set-Shortcut $p '' $curTab } } })
-$btnRoot.Add_Click({ $null = New-Item -ItemType Directory -Force $projRoot; Start-Process explorer.exe $projRoot })
-$btnNew.Add_Click({
+# sıralama menüsü
+$sortMenu = New-Object Windows.Forms.ContextMenuStrip -Property @{ ShowImageMargin = $true; Font = $fMenu }
+$sortMenu.Add_Opening({ $sortMenu.Items.Clear(); $n = $L.sortNames -split '\|'; $i = 0
+    foreach ($m in 'manual', 'recent', 'name') { $it = $sortMenu.Items.Add($n[$i]); $it.Tag = $m; $it.Checked = $m -eq $sortMode; $it.Add_Click({ param($s) Set-Sort $s.Tag }); $i++ } })
+$bSort.Add_Click({ $sortMenu.Show($bSort, (New-Object Drawing.Point 0, ($bSort.Height + 2))) })
+$bAll.Add_Click({ Open-Many $rows })
+$bAdd.Add_Click({ $p = Pick-Folder $L.pickAdd $projRoot; if ($p) { Try-Do { Set-Shortcut $p '' $curTab } } })
+$bNew.Add_Click({
     $n = Read-Text ($L.newAsk -f $projRoot) $L.new ''
     if ($n) { Try-Do { $d = Join-Path $projRoot $n; if (Test-Path -LiteralPath $d) { throw ($L.already -f $d) }
         $null = New-Item -ItemType Directory $d; Set-Shortcut $d '' $curTab; Start-Claude $d $n '' (Get-TabAcc $curTab) $curTab } } })
 
-$list.AllowDrop = $true
-foreach ($c in $f, $list, $empty) {
+# Explorer'dan bırak: klasör = ekle, görsel bir projenin üstüne = logosu
+$imgExt = '\.(png|jpe?g|bmp|gif)$'
+foreach ($c in $f, $list) {
     $c.Add_DragEnter({ param($s, $e) if ($e.Data.GetDataPresent('FileDrop')) { $e.Effect = 'Copy' } })
     $c.Add_DragDrop({ param($s, $e)
-        Try-Do { foreach ($p in $e.Data.GetData('FileDrop')) { if (Test-Path -LiteralPath $p -PathType Container) { Set-Shortcut $p '' $curTab } } } })
+        $files = @($e.Data.GetData('FileDrop')); $r = $dropRow; $script:dropRow = -1
+        if ($r -ge 0 -and $files[0] -match $imgExt) { $it = $rows[$r]; Try-Do { Set-Logo $it $files[0] }; return }
+        Try-Do { foreach ($p in $files) { if (Test-Path -LiteralPath $p -PathType Container) { Set-Shortcut $p '' $curTab } } } })
 }
+$list.Add_DragOver({ param($s, $e) if ($e.Data.GetDataPresent('FileDrop')) { $e.Effect = 'Copy' }
+    $r = -1; if (@($e.Data.GetData('FileDrop'))[0] -match $imgExt) { $h = Hit-List $list.PointToClient((New-Object Drawing.Point $e.X, $e.Y)); if ($h -and $rows[$h.i].Exists) { $r = $h.i } }
+    if ($r -ne $dropRow) { $script:dropRow = $r; $list.Invalidate() } })
+$list.Add_DragLeave({ if ($dropRow -ge 0) { $script:dropRow = -1; $list.Invalidate() } })
+
+# ---------- tepsi + genel kısayol ----------
+$trayIcon = New-Object Windows.Forms.NotifyIcon -Property @{ Icon = $f.Icon; Text = 'Claunchpad'; Visible = $trayOn }
+$trayMenu = New-Object Windows.Forms.ContextMenuStrip -Property @{ Font = $fMenu }
+$trayMenu.Add_Opening({ $trayMenu.Items.Clear()
+    $m = $trayMenu.Items.Add($L.trayShow); $m.Font = New-Object Drawing.Font $fMenu, ([Drawing.FontStyle]::Bold); $m.Add_Click({ Show-Panel }); [void]$trayMenu.Items.Add('-')
+    foreach ($it in @($allRows | Where-Object Exists | Sort-Object @{ Expression = { -not $_.Pin } }, @{ Expression = 'Last'; Descending = $true } | Select-Object -First 8)) {
+        $m = $trayMenu.Items.Add($it.Name, $icons[$it.Icon]); $m.Tag = $it; $m.Add_Click({ param($s) Open-Claude $s.Tag $null }) }
+    [void]$trayMenu.Items.Add('-'); $m = $trayMenu.Items.Add($L.quit); $m.Add_Click({ Quit-Panel }) })
+$trayIcon.ContextMenuStrip = $trayMenu
+$trayIcon.Add_MouseClick({ param($s, $e) if ($e.Button -eq 'Left') { Show-Panel } })
+function Show-Panel {
+    if (-not $f.Visible) { $f.Show() }; if ($f.WindowState -eq 'Minimized') { $f.WindowState = 'Normal' }
+    $f.Activate(); Hide-Settings; [void]$search.Focus(); $search.SelectAll()
+}
+$hk = $null
+function Update-Hotkey {
+    if ($hk) { $hk.Release(); $script:hk = $null }
+    if ($hotkeyOn) { $script:hk = New-Object ClHotkey 0x4003, 0x20   # Ctrl+Alt (+ tekrar etme), Space
+        $hk.Add_Pressed({ if ($f.Visible -and $f.ContainsFocus -and $f.WindowState -ne 'Minimized') { if ($trayOn) { $f.Hide() } else { $f.WindowState = 'Minimized' } } else { Show-Panel } }) }
+}
+function Stop-Instance { if ($hk) { $hk.Release(); $script:hk = $null }; if ($mutex) { $mutex.ReleaseMutex(); $mutex.Dispose(); $script:mutex = $null } }
+function Quit-Panel { $script:quitting = $true; $f.Close(); Stop-Instance; $trayIcon.Visible = $false; $ctx.ExitThread() }
+function Save-Bounds { if ($f.Visible -and $f.WindowState -eq 'Normal') { Set-Pref Bounds ('{0},{1},{2},{3}' -f $f.Left, $f.Top, $f.Width, $f.Height) } }
+$f.Add_FormClosing({ param($s, $e) Save-Bounds; if ($trayOn -and -not $quitting -and $e.CloseReason -eq 'UserClosing') { $e.Cancel = $true; $f.Hide() } })
+$f.Add_FormClosed({ Stop-Instance; $trayIcon.Visible = $false; $trayIcon.Dispose(); $ctx.ExitThread() })
+# ikinci açılıştan gelen "öne gel" sinyali + arka plandaki git sonuçları
+$timer = New-Object Windows.Forms.Timer -Property @{ Interval = 300 }
+$restartAt = $null
+$timer.Add_Tick({ if ($restartAt) { if ($quitEvt.WaitOne(0) -or ((Get-Date) - $restartAt).TotalSeconds -gt 20) { $script:restartAt = $null; Quit-Panel }; return }
+    if ($showEvt.WaitOne(0)) { Show-Panel }; $n = [int]$gitDirty['#n']; if ($n -ne $gitSeen) { $script:gitSeen = $n; $list.Invalidate() } })
+$timer.Start()
+# pencereye dönünce: son kullanım zamanları ve git durumu tazelensin (en fazla 30 sn'de bir)
+$f.Add_Activated({ if (((Get-Date) - $lastRefresh).TotalSeconds -gt 30 -and -not $edit.Visible) { Refresh-List } })
 
 # eski kısayollar: claude terminal başlığını değiştirmesin
 foreach ($it in Get-Items) { $k = Get-Link $it.Lnk
     if ($k.Arguments -notmatch 'DISABLE_TERMINAL_TITLE') { $k.Arguments = $k.Arguments -replace "WindowTitle='([^']*)'; ", 'WindowTitle=''$1''; $$env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE=''1''; '; $k.Save() } }
-Update-Tabs; Refresh-List
+Refresh-List
+Update-Hotkey
 if (-not (Get-Pref IntroSeen)) { Show-Screen $pIntro }
-if ($Settings) { Show-Screen $pSet }
-$f.ClientSize = '520,620'   # Test düğmesine yer; Anchor'lar her şeyi esnetir
-[void]$f.ShowDialog()
+if ($Settings) { Show-Settings }
+$f.Add_Shown({ $f.Activate(); if ($Settings) { [void]$quitEvt.Set() }; if (-not $pSet.Visible) { [void]$list.Focus() } })
+$ctx = New-Object Windows.Forms.ApplicationContext
+if (-not $Tray) { $f.Show() }
+[Windows.Forms.Application]::Run($ctx)
