@@ -459,14 +459,34 @@ function Start-StaticServer([string]$file) {
     "http://localhost:$port/" + $(if ($leaf -ne 'index.html') { [Uri]::EscapeDataString($leaf) })
 }
 
+# paneli konsolsuz başlat. Kısayol bir konsol programını (powershell.exe, conhost.exe) açınca Windows Terminal
+# "Claunchpad" adlı bir sekme açıyor, sekme kapanınca panel de kapanıyor. Bu yüzden pencere sistemi uygulaması olan
+# küçük bir başlatıcı: PowerShell'i pencere oluşturmadan (CreateNoWindow) çalıştırır. Yerelde derlenir, git'e girmez
+$launcher = Join-Path $PSScriptRoot 'Claunchpad.exe'
+function Get-Launcher {
+    if (-not (Test-Path -LiteralPath $launcher)) {
+        Add-Type -OutputAssembly $launcher -OutputType WindowsApplication -TypeDefinition @'
+using System; using System.Diagnostics; using System.IO;
+static class ClaunchpadLauncher {
+  static void Main(string[] a) {
+    string dir = AppDomain.CurrentDomain.BaseDirectory;
+    string args = "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(dir, "panel.ps1") + "\"";
+    foreach (string x in a) args += " " + x;
+    Process.Start(new ProcessStartInfo("powershell.exe", args) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = dir });
+  }
+}
+'@
+    }
+    $launcher
+}
+function Set-PanelLnk([string]$path, [string]$extra) {
+    $lnk = $shell.CreateShortcut($path); $lnk.TargetPath = Get-Launcher; $lnk.Arguments = $extra; $lnk.WorkingDirectory = $PSScriptRoot
+    if ($claudeExe) { $lnk.IconLocation = "$claudeExe,0" }; $lnk.Save()
+}
+
 if ($Install) {
     Remove-Item -LiteralPath (Join-Path $desk 'Claude Kisayol Paneli.lnk') -ErrorAction SilentlyContinue   # eski adı
-    $lnk = $shell.CreateShortcut((Join-Path $desk 'Claunchpad.lnk'))
-    $lnk.TargetPath = 'powershell.exe'
-    $lnk.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`""
-    $lnk.WorkingDirectory = $PSScriptRoot
-    if ($claudeExe) { $lnk.IconLocation = "$claudeExe,0" }
-    $lnk.Save()
+    Set-PanelLnk (Join-Path $desk 'Claunchpad.lnk')
     Write-Host $L.installed
     if (-not $claudeExe) { Write-Host $L.noClaude -ForegroundColor Yellow }
     return
@@ -1134,7 +1154,7 @@ function Hide-Settings { if ($pSet.Visible) { $pSet.Visible = $false; $side.Inva
 function Restart-Panel([string]$a) {
     # eski pencere, yenisi açılıp öne gelene kadar açık kalır (yoksa yeni pencere arkada açılıp "kapandı" gibi görünüyordu)
     Save-Bounds; Stop-Instance; [void][ClUI]::AllowSetForegroundWindow(-1); $f.UseWaitCursor = $true; $script:restartAt = Get-Date
-    Start-Process powershell.exe -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`" $a"
+    Start-Process (Get-Launcher) -ArgumentList $a
 }
 $sx = 36; $cx = [int](250 * $scale); $cw = 380; $sy = 24
 $pSet.Controls.Add((New-Text $L.settings $sx $sy $fTitle)); $sy += 64
@@ -1164,8 +1184,7 @@ Add-Row $L.hotkey { param($y) New-Choice $pSet $cx $y $cw $onOff $(if ($hotkeyOn
 Add-Row $L.trayLbl { param($y) New-Choice $pSet $cx $y $cw $onOff $(if ($trayOn) { '1' } else { '0' }) { param($v) Set-Pref Tray $v; $script:trayOn = $v -eq '1'; $trayIcon.Visible = $trayOn } }
 $startLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Claunchpad.lnk'
 Add-Row $L.startup { param($y) New-Choice $pSet $cx $y $cw $onOff $(if (Test-Path -LiteralPath $startLnk) { '1' } else { '0' }) { param($v)
-    if ($v -eq '1') { $s = $shell.CreateShortcut($startLnk); $s.TargetPath = 'powershell.exe'; $s.WorkingDirectory = $PSScriptRoot
-        $s.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Tray"; if ($claudeExe) { $s.IconLocation = "$claudeExe,0" }; $s.Save() }
+    if ($v -eq '1') { Set-PanelLnk $startLnk '-Tray' }
     else { Remove-Item -LiteralPath $startLnk -ErrorAction SilentlyContinue } } }
 $sy += 22
 Add-Section $L.secGen
@@ -1314,7 +1333,10 @@ $mCol  = $menu.Items.Add($L.mColor)
 $mLaunch = Add-Menu $L.mLaunch { Show-Launch (Sel) }
 [void]$menu.Items.Add('-')
 $mExp  = Add-Menu $L.mExp { Start-Process explorer.exe (Sel).Dir }
-$mCode = if (Get-Command code -ErrorAction SilentlyContinue) { Add-Menu $L.mCode { Start-Process code -ArgumentList "`"$((Sel).Dir)`"" -WindowStyle Hidden } }
+# code.cmd bir toplu dosya: Windows Terminal varsayılansa boş terminal açar. Varsa Code.exe doğrudan
+$codeCmd = (Get-Command code -ErrorAction SilentlyContinue).Source
+$codeExe = $(if ($codeCmd) { $e = Join-Path (Split-Path (Split-Path $codeCmd)) 'Code.exe'; if (Test-Path -LiteralPath $e) { $e } else { $codeCmd } })
+$mCode = if ($codeExe) { Add-Menu $L.mCode { Start-Process $codeExe -ArgumentList "`"$((Sel).Dir)`"" -WindowStyle Hidden } }
 $mCopy = Add-Menu $L.mCopy { [Windows.Forms.Clipboard]::SetText((Sel).Dir) }
 $mAlt  = $menu.Items.Add($L.mAlt)   # alt menü: diğer sekmeler, açılırken doldurulur
 $mMove = Add-Menu $L.mMove { $it = Sel; $p = Pick-Folder ($L.moveTo -f $it.Name) $projRoot; if ($p) { Try-Do { Move-Project $it.Dir $p | Out-Null } } }
@@ -1394,6 +1416,8 @@ $timer.Start()
 # pencereye dönünce: son kullanım zamanları ve git durumu tazelensin (en fazla 30 sn'de bir)
 $f.Add_Activated({ if (((Get-Date) - $lastRefresh).TotalSeconds -gt 30 -and -not $edit.Visible) { Refresh-List } })
 
+# eski panel kısayolları konsol programı açıyordu (powershell.exe / conhost.exe: terminal sekmesi): başlatıcıya çevir
+foreach ($pl in (Join-Path $desk 'Claunchpad.lnk'), $startLnk) { if ((Test-Path -LiteralPath $pl) -and $shell.CreateShortcut($pl).TargetPath -match '\\(powershell|conhost)\.exe$') { Set-PanelLnk $pl $(if ($pl -eq $startLnk) { '-Tray' }) } }
 # eski kısayollar: claude terminal başlığını değiştirmesin
 foreach ($it in Get-Items) { $k = Get-Link $it.Lnk
     if ($k.Arguments -notmatch 'DISABLE_TERMINAL_TITLE') { $k.Arguments = $k.Arguments -replace "WindowTitle='([^']*)'; ", 'WindowTitle=''$1''; $$env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE=''1''; '; $k.Save() } }
