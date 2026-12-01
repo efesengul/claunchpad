@@ -1,4 +1,4 @@
-<p align="center">
+﻿<p align="center">
   <img src="docs/intro-en.png" width="300" alt="Claunchpad welcome screen">
 </p>
 
@@ -94,13 +94,24 @@ Click **⚙** in the top-right corner.
 - **Projects folder**: where *New project* creates folders and where folder pickers open.
 - **Show welcome screen**: see the intro again.
 
+### 6. Patrol mode (overnight, unattended)
+**Patrol** (bottom right) runs Claude on every project one by one while you sleep, then opens a morning briefing.
+
+- Each project is first backed up as-is (`onceki`), and Claude works in a fresh copy (`calisma`) under `%USERPROFILE%\Claunchpad-Devriye\<date>\`. Permission prompts are skipped there.
+- A second Claude run compares the copy with the backup. Only if it writes `VERDICT: OK` are its new and changed files copied into the project. Nothing in the project is ever deleted. Junctions/symlinks and install folders (`node_modules`, `.venv`…) in the project are never touched.
+- Claude in the patrol cannot delete or move files, nor write outside its copy: a hook blocks those tool calls even with permissions skipped. A project is skipped if there is not enough disk space for its backup.
+- Only the last 2 patrol records of each project are kept. Once a copy is applied, it is removed (it now equals the project); the backup and the report stay.
+- Priority per project (click the colored dot on its row): *Focus / High / Medium / Low / Skip* sets the model and the time budget. When every account hits its usage limit, the patrol waits for the reset time.
+- Right-click the Patrol button to open the last briefing or the patrol folder. The patrol also runs headless: `panel.ps1 -Patrol`. When it finishes on its own the computer goes to sleep (not when you stop it).
+- Self-test of the write-back step: `powershell -File tests\patrol.test.ps1`.
+
 ## FAQ
 
 **Where are my projects stored?**
 Nowhere new. Each project is just a `Claude - <name>.lnk` shortcut on your desktop, or in one subfolder of it if you want them grouped (for example `Desktop\Claude\`). Delete the shortcut and it's gone from the list. Settings are four small values in the registry under `HKCU\Software\Claunchpad`.
 
 **Does it change my projects?**
-No. Claunchpad only reads your folders to find a logo. It writes only when you explicitly *Move* a project or create a *New project*.
+No. Claunchpad only reads your folders to find a logo. It writes only when you explicitly *Move* a project, create a *New project*, or start a *Patrol* (which applies its changes only after the check approves them, and keeps a backup).
 
 **Which terminal does it open?**
 Windows PowerShell, titled with the project name, running `claude` in the project folder.
@@ -139,6 +150,7 @@ Delete the Claunchpad folder, the `Claunchpad` desktop shortcut, any `Claude - *
 - Projeler masaüstünde `Claude - <ad>` kısayolu olarak durur, logolarıyla birlikte. Panel kapalıyken de çalışırlar.
 - Klasörü pencereye sürükleyerek ekle. Klasör yer değiştirirse panel onu bulur ve Claude geçmişini de taşır.
 - **⚙ Ayarlar**: dil (Türkçe/English), çift tıkın ne yapacağı, projeler klasörü.
+- **Devriye**: gece bütün projelerde sırayla gözetimsiz Claude çalıştırır. Önce yedek alınır, Claude kopyada çalışır. İkinci bir kontrol `VERDICT: OK` derse yeni ve değişen dosyalar projeye işlenir; projede hiçbir dosya silinmez. Her projenin son 2 devriye kaydı saklanır. Bitince bilgisayar uyku moduna geçer. Sabah briefing açılır; düğmeye sağ tıklayınca son briefing tekrar açılır.
 - Kurulum gerektiren hiçbir şey yok: Windows'taki PowerShell 5.1 yeterli.
 
 **Kurulum**

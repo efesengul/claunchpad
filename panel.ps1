@@ -4,7 +4,27 @@
 # panel.ps1 -Install -> masaüstüne panel kısayolunu koyar (install.cmd bunu çağırır)
 # panel.ps1 -Settings -> ayarlar ekranıyla açılır (dil değişince yeniden başlatma için)
 # panel.ps1 -Tray -> pencere açılmadan tepside başlar (Windows ile başlat)
-param([switch]$NoUI, [switch]$Install, [switch]$Settings, [switch]$Tray)
+# panel.ps1 -Patrol -> devriye modu: tüm projelerde gözetimsiz claude çalıştırır, sabah raporu yazar
+# panel.ps1 -Guard -> devriyedeki Claude'un PreToolUse kancası: silmeyi ve çalışma klasörü dışına yazmayı engeller
+param([switch]$NoUI, [switch]$Install, [switch]$Settings, [switch]$Tray, [switch]$Patrol, [switch]$Guard)
+
+# kanca her araç çağrısında çalışır: WinForms yüklenmeden, hızlıca karar verip çıkar. exit 2 = engelle (stderr Claude'a gider)
+# shortcut: komut metninde kalıp arar; python/node betiğine gömülü silmeyi yakalamayabilir. Asıl güvence geri yazmanın hiç silmemesi
+$guardRx = '(?i)(^|[\s;&|(''"`])(rm|rmdir|rd|del|erase|unlink|shred|mv|move)(\.exe)?(\s|$)|Remove-Item|Move-Item|Clear-Content|Clear-RecycleBin|\.Delete(File|Directory)?\s*\(|shutil\.(rmtree|move)|os\.(remove|unlink|rmdir|removedirs|rename|replace)\b|\brimraf\b|fs\.(rm|unlink|rmdir|rename)(Sync)?\b|/(MIR|PURGE|MOV|MOVE)\b|git\s+(clean|rm|reset\s+--hard)\b|Format-Volume|\bformat\s+[a-z]:'
+if ($Guard) {
+    [Console]::InputEncoding = [Text.Encoding]::UTF8
+    $j = [Console]::In.ReadToEnd() | ConvertFrom-Json; $in = $j.tool_input
+    $f = [string]$(if ($in.file_path) { $in.file_path } else { $in.notebook_path })
+    $why = $(if ($in.command -and $in.command -match $guardRx) { "DEVRIYE: silme/taşıma yasak ($($Matches[0].Trim())). Dosya silme, taşıma ya da yeniden adlandırma yapma; gerekiyorsa rapora öneri olarak yaz." }
+        elseif ($f) {
+            $p = [IO.Path]::GetFullPath($(if ([IO.Path]::IsPathRooted($f)) { $f } else { Join-Path $j.cwd $f }))
+            # kök başlangıçta sabitlenir: Claude başka klasöre cd edince (ör. projeye) j.cwd kayar ve orası yazılabilir olurdu
+            $home0 = $(if ($env:CLAUNCHPAD_GUARD_ROOT) { $env:CLAUNCHPAD_GUARD_ROOT } else { [string]$j.cwd })
+            $ok = @($home0, $env:TEMP) | Where-Object { $_ -and "$p\".StartsWith("$($_.TrimEnd('\'))\", 'OrdinalIgnoreCase') }
+            if (-not $ok) { "DEVRIYE: çalışma klasörü dışına yazma yasak ($p). Yalnızca $home0 içinde çalış." } })
+    if ($why) { [Console]::Error.WriteLine($why); exit 2 }
+    exit 0
+}
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
 if (-not ('N' -as [type])) {
@@ -12,7 +32,9 @@ if (-not ('N' -as [type])) {
 using System; using System.Runtime.InteropServices;
 public static class N {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern uint PrivateExtractIcons(string f, int i, int cx, int cy, IntPtr[] h, uint[] id, uint n, uint fl);
-  [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);}
+  [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
+  [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);
+  [DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);}
 '@
 }
 
@@ -53,15 +75,33 @@ $L = @{
     tabsCap = 'SEKMELER'; newTabS = 'Yeni sekme'; search = 'Proje ara…   (Ctrl+K)'; openAll = 'Tümünü aç'; openAllAsk = '{0} proje birden açılsın mı?'
     sortNames = 'Elle|Son açılan|Ad'; ago = 'şimdi|{0} dk|{0} sa|{0} g|{0} hf'; results = 'Arama sonuçları'
     noRes = 'Eşleşen proje yok'; noResDesc = 'Tüm sekmelerde arandı.  Esc ile temizle.'
-    mPin = 'Sabitle'; mUnpin = 'Sabitlemeyi kaldır'; mLaunch = 'Başlatma ayarları…'; mColor = 'Renk'; colTab = 'Sekmenin rengi'; colCustom = 'Özel renk…'
+    mPin = 'Sabitle'; mUnpin = 'Sabitlemeyi kaldır'; mLaunch = 'Başlatma ayarları…'; mColor = 'Renk'; colTab = 'Sekmenin rengi'; accTab = 'Sekmenin hesabı'; colCustom = 'Özel renk…'
     colNames = 'Turuncu|Mor|Mavi|Yeşil|Altın|Pembe|Turkuaz|Kırmızı|Fıstık|Gri'; tDel = 'Sekmeyi sil (boşsa)'; tOpen = 'Sekmedekilerin hepsini aç'
     launchTitle = 'Başlatma ayarları: {0}'; lMode = 'Çift tık ve Enter ile'; lDefault = 'Genel ayar'; lNew = 'Yeni'; lCont = 'Devam'; lPick = 'Seç'
     lArgs = 'Ek claude argümanları  (ör. --model opus)'; lEnv = 'Ortam değişkenleri  (satır başına AD=değer)'; lNote = 'Masaüstü kısayolu da bu ayarlarla açılır.'
     secLook = 'GÖRÜNÜM'; secBeh = 'DAVRANIŞ'; secGen = 'GENEL'; secKeys = 'KLAVYE'
-    theme = 'Tema'; thDark = 'Koyu'; thGraphite = 'Grafit'; thLight = 'Açık'; accentLbl = 'Vurgu rengi'; density = 'Yoğunluk'; dComfy = 'Rahat'; dCompact = 'Sıkı'
+    theme = 'Tema'; thDark = 'Koyu'; thGraphite = 'Grafit'; thLight = 'Açık'; accentLbl = 'Vurgu rengi'; density = 'Yoğunluk'; dComfy = 'Rahat'; dCompact = 'Sıkı'; showAcc = 'Claude hesabını göster'; showBranch = 'Git dalını göster'
     fontSize = 'Yazı boyutu'; fsS = 'Küçük'; fsM = 'Normal'; fsL = 'Büyük'; sortLbl = 'Sıralama'
     trayLbl = 'Kapatınca tepside çalış'; startup = 'Windows ile başlat'; hotkey = 'Ctrl+Alt+Space ile aç'; on = 'Açık'; off = 'Kapalı'; show = 'Göster'
     keys = "Ctrl+K|Proje ara (tüm sekmelerde)`nEnter  ·  Shift+Enter|Aç  ·  son konuşmaya devam et`nCtrl+Shift+Enter|Listedekilerin hepsini aç`nF2|Yeniden adlandır`nCtrl+P|Sabitle`nAlt+↑ / Alt+↓|Sırayı değiştir`nCtrl+Tab  ·  Ctrl+1…9|Sekme değiştir`nCtrl+T  ·  Ctrl+N  ·  Ctrl+O|Yeni sekme  ·  yeni proje  ·  klasör ekle`nCtrl+Alt+Space|Paneli her yerden aç"
+    prio = 'Devriye önceliği (devriye yüksekten başlar)'; prioNames = 'Odaklan|Yüksek|Orta|Düşük|Çalıştırma'; patrol = 'Devriye modu'; patrolOff = 'Devriye: kapalı'; patrolOn = 'Devriye açık · {0}'; patrolStopping = 'Durduruluyor…'; patrolDesc = 'Gece tüm projeleri sırayla gözetimsiz çalıştırır, sabah rapor verir. Tıkla: aç / kapat · Sağ tık: son rapor'
+    patrolStopAsk = "Devriye durdurulsun mu?`n`nŞu an çalışan Claude kapatılır, o proje değiştirilmeden kalır. Sabah raporu yine yazılır."
+    pStopped = 'Devriye durduruldu'; pAllSpent = 'Tüm hesapların limiti doldu; kalan projeler atlandı'; pAccSw = 'Devriye {1} hesabıyla çalıştı (projenin hesabı {0})'; pIssues = 'Hatalar ve eksikler'
+    p_f = 'ÖNCELİK: ODAK. Bu gecenin asıl projesi bu: en uzun süre sende. Planı ayrıntılandır ve uygula, build ve testleri geçir, hazır ve yarım kalmış işlerin hepsini sonuna kadar götür; bitince kalan iyileştirmelere geç. Proje yalnızca bir plan/md dosyasından ibaretse ona göre projeyi ayağa kaldır (iskelet + ilk çalışan sürüm).'
+    p_h = 'ÖNCELİK: YÜKSEK. Zamanın bol: planı ayrıntılandır ve uygula; build, test ve hazır işleri sonuna kadar götür. Proje yalnızca bir plan/md dosyasından ibaretse ona göre projeyi ayağa kaldır (iskelet + ilk çalışan sürüm).'
+    p_m = 'ÖNCELİK: ORTA. Hazır işleri ve gerekli iyileştirmeleri yap. Proje yalnızca bir plan/md dosyasından ibaretse ona göre projeyi ayağa kaldır (iskelet + ilk çalışan sürüm).'
+    p_l = 'ÖNCELİK: DÜŞÜK. Yalnızca durumu çıkar, test/build çalıştırıp kontrol et ve planı güncelle; büyük değişiklik, yeniden düzenleme ya da yeni özellik yapma.'
+    pEmpty = 'Boş proje, dokunulmadı'; pNoSpace = 'Yedek için diskte yer yok (proje {0} GB, boş {1} GB); dokunulmadı';pWait = 'Tüm hesapların limiti doldu; {0} saatine kadar bekleniyor, sonra devam edilecek'
+    pRules = "Kopyada node_modules, .venv gibi kurulum klasörleri ve junction (bağlantı) klasörleri bilerek yok: gerekirse lock dosyasından kur (npm ci vb.), junction'ların içeriğini orijinal projeden yalnızca oku; bunları sorun olarak yazma. Claude belleğine (memory) yazma; belleğe eklenmesi gerekenleri raporda 'Belleğe önerilenler' başlığı altında yaz. Proje git deposu değilse git init yapma; raporda git'e alınmasını öner."
+    pExtra = "Projenin klasör dışındaki parçaları da bu klasörün {0} alt klasörüne kopyalandı ({1}). Onlarda da çalışabilirsin; kontrol onaylarsa asıllarına işlenir."
+    lExtra = 'Devriye ek klasörleri  (proje dışındaki parçalar, satır başına bir yol)'
+    pSelf = 'BU CLAUNCHPAD''İN KENDİSİ. Devriyelerde biriken hata ve eksik listesini oku ({0}) ve Claunchpad V3 için hem devriye modunu hem paneli geliştir; CLAUDE.md kurallarına uy.'
+    patrolAsk = "Devriye başlasın mı?`n`nHer proje için önce birebir yedek alınır, Claude yeni bir çalışma kopyasında soru sormadan çalışır (izin istemeden). İkinci bir kontrol onaylarsa değişiklikler projeye işlenir; onaylamazsa proje hiç değişmez.`n`nKlasör: {0}`nProjelerdeki hiçbir dosya silinmez. Bilgisayar bitene kadar uyumaz, bitince uyku moduna geçer."
+    pDone = 'Projeye işlendi (eski hali: {0})'; pHeld = 'İşlenmedi, inceleme bekliyor: {0}'; pFail = 'Hata: {0}'; pBrief = 'Sabah briefing'; pNotApplied = 'projeye işlenmedi, proje değişmedi; çalışma kopyası: {0}'; pLast = 'Son sabah briefing''ini aç'; pFolder = 'Devriye klasörünü aç'
+    pPrev = 'Bu projenin önceki devriyeleri (yeniden eskiye; durum ve rapor yolu): {0}. Önceki devriye işlenmediyse ya da hata ile bittiyse onun yaptıkları projede yoktur: gerekirse o klasörün calisma kopyasından okuyup buraya al.'; pNoPrev = 'Bu proje için önceki devriye raporu yok; bağlamı proje dosyalarından ve önceki konuşmalardan çıkar.'
+    pApply = 'Kontrol onaylarsa bu klasör projeye kendiliğinden işlenir (DEVRIYE-RAPOR.md ve DEVRIYE-SORUNLAR.md hariç); "orijinale kopyalanacaklar" listesi gerekmez. Yalnızca yeni ve değişen dosyalar işlenir; silme ve taşıma projeye hiç yansımaz. Geçici dosyalar için TEMP kullan; TEMP bu devriyenin klasörüne yönlendirildi.'
+    pPrompt = "DEVRİYE MODU. Kullanıcı uyuyor: hiçbir soru sorma, onay bekleme, proaktif çalış. Bu klasör projenin devriye için alınmış kopyası; yalnızca bu klasörün içinde çalış, orijinal projeye ({0}) ve klasör dışındaki hiçbir şeye yazma. Sırayla: 1) En son nerede kalındığını, kullanıcının ne istediğini ve planda neler olduğunu çıkar (önceki konuşmalar, git log, README, CLAUDE.md, TODO/plan notları). 2) Dosya silme, taşıma ya da yeniden adlandırma yapma (projeye işlenmez, kopya oluşur); klasör düzeni için önerini rapora yaz. 3) Hazır bekleyen işleri yap: metni/içeriği hazır video, uygulanmayı bekleyen geri bildirim, gereken güncelleme ve build. Dışarıya giden ya da geri alınamayan işleri (push, deploy, mağazaya yükleme, e-posta, ödeme, paylaşım) YAPMA; hazırla ve raporda belirt. 4) Projeyi iyileştir: hataları düzelt, eksikleri tamamla, kaliteyi artır (davranışı bozmadan). 5) Gelecek adımları planla. Önceki devriyelerin raporları {1} altındaki tarihli klasörlerde ({2}\DEVRIYE-RAPOR.md; işlenmemişse {2}\calisma\DEVRIYE-RAPOR.md); yalnızca oku. Sonunda bu klasöre DEVRIYE-RAPOR.md yaz (Türkçe): bitenler, geliştirilenler, kullanıcının kararını bekleyenler, gelecek adımlar. Çalışırken karşılaştığın genel hataları ve eksikleri (kırık build, eksik araç/erişim, belirsiz istek, devriyenin kendisindeki aksaklıklar) DEVRIYE-SORUNLAR.md dosyasına madde madde yaz."
+    pVerify = "DEVRİYE KONTROLÜ. Bu klasör, {0} projesinin devriye sırasında değiştirilmiş kopyası; değişmemiş hali {1} klasöründe. İkisini karşılaştır (dosya listesi, git diff, önemli dosyalar). Veri kaybı, silinmiş ya da bozulmuş önemli dosya, çalışmayan kod/build, açığa çıkmış sır gibi bir sorun var mı bak; küçük sorunları bu klasörde düzelt. Soru sorma; bu klasör dışında hiçbir şeye yazma. Sonunda DEVRIYE-RAPOR.md dosyasının en altına kısa kontrol notunu ve tek başına şu satırlardan birini ekle: VERDICT: OK  ya da  VERDICT: REJECT - <neden>"
     trayShow = 'Claunchpad''i göster'; quit = 'Çıkış'; logoTip = 'Logo değiştir (tıkla ya da görsel sürükle)'; dirty = 'kaydedilmemiş değişiklik var' }
   en = @{ projDir = 'projects'; noDir = 'Folder not found: {0}'; exists = 'A folder with the same name already exists: {0}'; already = 'Already exists: {0}'
     installed = 'Added "Claunchpad" to the desktop.'; noClaude = 'Warning: claude not found. Install Claude Code first: https://claude.com/claude-code'
@@ -85,15 +125,33 @@ $L = @{
     tabsCap = 'TABS'; newTabS = 'New tab'; search = 'Search projects…   (Ctrl+K)'; openAll = 'Open all'; openAllAsk = 'Open {0} projects at once?'
     sortNames = 'Manual|Recent|Name'; ago = 'now|{0}m|{0}h|{0}d|{0}w'; results = 'Search results'
     noRes = 'No matching projects'; noResDesc = 'Searched all tabs.  Press Esc to clear.'
-    mPin = 'Pin to top'; mUnpin = 'Unpin'; mLaunch = 'Launch settings…'; mColor = 'Color'; colTab = 'Use the tab color'; colCustom = 'Custom color…'
+    mPin = 'Pin to top'; mUnpin = 'Unpin'; mLaunch = 'Launch settings…'; mColor = 'Color'; colTab = 'Use the tab color'; accTab = 'Use the tab''s account'; colCustom = 'Custom color…'
     colNames = 'Orange|Purple|Blue|Green|Gold|Pink|Teal|Red|Lime|Slate'; tDel = 'Delete tab (if empty)'; tOpen = 'Open every project in this tab'
     launchTitle = 'Launch settings: {0}'; lMode = 'Double-click and Enter'; lDefault = 'Global'; lNew = 'New'; lCont = 'Continue'; lPick = 'Pick'
     lArgs = 'Extra claude arguments  (e.g. --model opus)'; lEnv = 'Environment variables  (NAME=value per line)'; lNote = 'The desktop shortcut uses these settings too.'
     secLook = 'APPEARANCE'; secBeh = 'BEHAVIOR'; secGen = 'GENERAL'; secKeys = 'KEYBOARD'
-    theme = 'Theme'; thDark = 'Dark'; thGraphite = 'Graphite'; thLight = 'Light'; accentLbl = 'Accent color'; density = 'Density'; dComfy = 'Comfortable'; dCompact = 'Compact'
+    theme = 'Theme'; thDark = 'Dark'; thGraphite = 'Graphite'; thLight = 'Light'; accentLbl = 'Accent color'; density = 'Density'; dComfy = 'Comfortable'; dCompact = 'Compact'; showAcc = 'Show Claude account'; showBranch = 'Show git branch'
     fontSize = 'Text size'; fsS = 'Small'; fsM = 'Normal'; fsL = 'Large'; sortLbl = 'Sort'
     trayLbl = 'Keep running in the tray'; startup = 'Start with Windows'; hotkey = 'Open with Ctrl+Alt+Space'; on = 'On'; off = 'Off'; show = 'Show'
     keys = "Ctrl+K|Search projects (all tabs)`nEnter  ·  Shift+Enter|Open  ·  continue last conversation`nCtrl+Shift+Enter|Open everything in the list`nF2|Rename`nCtrl+P|Pin`nAlt+↑ / Alt+↓|Reorder`nCtrl+Tab  ·  Ctrl+1…9|Switch tab`nCtrl+T  ·  Ctrl+N  ·  Ctrl+O|New tab  ·  new project  ·  add folder`nCtrl+Alt+Space|Open the panel from anywhere"
+    prio = 'Patrol priority (the patrol starts with high)'; prioNames = 'Focus|High|Medium|Low|Skip'; patrol = 'Patrol mode'; patrolOff = 'Patrol: off'; patrolOn = 'Patrol on · {0}'; patrolStopping = 'Stopping…'; patrolDesc = 'Runs every project unattended overnight and leaves a morning briefing. Click: on / off · Right-click: last report'
+    patrolStopAsk = "Stop the patrol?`n`nThe running Claude is closed and that project stays unchanged. The morning briefing is still written."
+    pStopped = 'Patrol stopped'; pAllSpent = 'Every account hit its limit; remaining projects were skipped'; pAccSw = 'Patrol ran on {1} (the project''s account is {0})'; pIssues = 'Errors and gaps'
+    p_f = 'PRIORITY: FOCUS. This is tonight''s main project and gets the most time. Detail the plan and execute it, get builds and tests passing, finish all ready and half-done work; then move on to remaining improvements. If the project is only a plan/md file, stand the project up from it (skeleton + first working version).'
+    p_h = 'PRIORITY: HIGH. You have plenty of time: detail the plan and execute it; take builds, tests and ready work all the way. If the project is only a plan/md file, stand the project up from it (skeleton + first working version).'
+    p_m = 'PRIORITY: MEDIUM. Do the ready work and needed improvements. If the project is only a plan/md file, stand the project up from it (skeleton + first working version).'
+    p_l = 'PRIORITY: LOW. Only work out the status, run tests/build to check, and update the plan; no big changes, restructuring or new features.'
+    pEmpty = 'Empty project, left untouched'; pNoSpace = 'Not enough disk space for the backup (project {0} GB, free {1} GB); left untouched';pWait = 'Every account hit its limit; waiting until {0}, then continuing'
+    pRules = "Install folders such as node_modules and .venv and junction folders are deliberately missing from the copy: install from the lock file if needed (npm ci etc.) and read junction contents from the original project only; do not report these as problems. Do not write to Claude's memory; put anything that belongs there in the report under 'Suggested for memory'. If the project is not a git repository, do not run git init; suggest it in the report."
+    pExtra = "The project's parts outside its folder were copied into the {0} subfolder of this folder ({1}). You may work on them too; if the check approves, they are applied to the originals."
+    lExtra = 'Patrol extra folders  (outside parts, one path per line)'
+    pSelf = 'THIS IS CLAUNCHPAD ITSELF. Read the list of errors and gaps collected by patrols ({0}) and improve both patrol mode and the panel for Claunchpad V3; follow CLAUDE.md.'
+    patrolAsk = "Start the patrol?`n`nEvery project is first backed up as-is, then Claude works in a new working copy without asking questions (permissions skipped). Changes are applied to the project only if a second check approves them; otherwise the project stays untouched.`n`nFolder: {0}`nNo file in your projects is ever deleted. The computer stays awake until it finishes, then goes to sleep."
+    pDone = 'Applied to the project (previous version: {0})'; pHeld = 'Not applied, waiting for review: {0}'; pFail = 'Error: {0}'; pBrief = 'Morning briefing'; pNotApplied = 'not applied, project unchanged; working copy: {0}'; pLast = 'Open the last morning briefing'; pFolder = 'Open the patrol folder'
+    pPrev = 'Earlier patrols of this project (newest first; status and report path): {0}. If an earlier patrol was not applied or ended with an error, its work is not in the project: if needed, read it from that folder''s calisma copy and bring it here.'; pNoPrev = 'There is no earlier patrol report for this project; work out the context from the project files and past conversations.'
+    pApply = 'If the check approves, this folder is applied to the project automatically (except DEVRIYE-RAPOR.md and DEVRIYE-SORUNLAR.md); no "files to copy to the original" list is needed. Only new and changed files are applied; deletes and moves never reach the project. Use TEMP for temporary files; TEMP points into this patrol''s folder.'
+    pPrompt = "PATROL MODE. The user is asleep: ask no questions, wait for no approval, work proactively. This folder is a patrol copy of the project; work only inside it and never write to the original project ({0}) or anything outside this folder. In order: 1) Work out where things were left off, what the user wants and what was planned (past conversations, git log, README, CLAUDE.md, TODO/plan notes). 2) Do not delete, move or rename files (it is not applied and leaves duplicates); put folder layout suggestions in the report. 3) Do the work that is ready: videos whose script/content is ready, feedback waiting to be applied, needed updates and builds. Do NOT do anything outbound or irreversible (push, deploy, store upload, email, payment, posting); prepare it and note it in the report. 4) Improve the project: fix bugs, fill gaps, raise quality (without breaking behavior). 5) Plan the next steps. Reports of earlier patrols are in the dated folders under {1} ({2}\DEVRIYE-RAPOR.md; if not applied, {2}\calisma\DEVRIYE-RAPOR.md); read only. Finally write DEVRIYE-RAPOR.md in this folder: done, improved, waiting for the user's decision, next steps. List the general errors and gaps you hit while working (broken build, missing tool/access, unclear request, problems with the patrol itself) as bullets in DEVRIYE-SORUNLAR.md."
+    pVerify = "PATROL CHECK. This folder is a copy of the project {0} changed during the patrol; the unchanged version is in {1}. Compare them (file list, git diff, key files). Look for data loss, deleted or corrupted important files, broken code/build, exposed secrets; fix small issues in this folder. Ask no questions; write nothing outside this folder. Finally append a short check note to the bottom of DEVRIYE-RAPOR.md and, on its own line, one of: VERDICT: OK  or  VERDICT: REJECT - <reason>"
     trayShow = 'Show Claunchpad'; quit = 'Quit'; logoTip = 'Change logo (click or drop an image)'; dirty = 'uncommitted changes' }
 }[$lang]
 
@@ -102,13 +160,24 @@ $projRoot = Get-Pref ProjRoot
 if (-not $projRoot) { $projRoot = Join-Path $HOME $(if (Test-Path -LiteralPath (Join-Path $HOME 'projeler')) { 'projeler' } else { $L.projDir }) }
 $openFlags = [string](Get-Pref OpenMode)   # çift tık / ▶: '' ya da '--continue'
 $claudeExe = (Get-Command claude -ErrorAction SilentlyContinue).Source
+# logo için .exe şart: npm kurulumu önce claude.ps1/.cmd verir, onlarda ikon yok
+$claudeIco = (Get-Command claude -All -CommandType Application -ErrorAction SilentlyContinue | Where-Object Extension -eq '.exe' | Select-Object -First 1).Source
 # Claude hesapları: 0 = ~\.claude (varsayılan), n = ~\.claude-(n+1); CLAUDE_CONFIG_DIR ayrı klasörü gösterince giriş/geçmiş ayrı tutulur
 $mainDir = Join-Path $HOME '.claude'
 function Get-AccDir([int]$a) { if ($a -gt 0) { Join-Path $HOME ".claude-$($a + 1)" } else { $mainDir } }
-function Get-Accs { 0; foreach ($d in Get-ChildItem -LiteralPath $HOME -Directory -Force -Filter '.claude-*') { if ($d.Name -match '^\.claude-(\d+)$') { [int]$Matches[1] - 1 } } }
+# hesabın giriş e-postası (satırda gösterilir): ana hesap ~\.claude.json, ayrı hesap <klasör>\.claude.json. Dosya büyük olabilir, önbellekli; boş sonuç önbelleğe girmez (sonradan giriş yapılabilir)
+$accMail = @{}
+function Get-AccEmail([int]$a) {
+    if (-not $accMail[$a]) { $p = $(if ($a -gt 0) { Join-Path (Get-AccDir $a) '.claude.json' } else { Join-Path $HOME '.claude.json' })
+        try { $accMail[$a] = [string](Get-Content -LiteralPath $p -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json).oauthAccount.emailAddress } catch { } }
+    $accMail[$a]
+}
+function Get-Accs { 0;foreach ($d in Get-ChildItem -LiteralPath $HOME -Directory -Force -Filter '.claude-*') { if ($d.Name -match '^\.claude-(\d+)$') { [int]$Matches[1] - 1 } } }
 # sekmeler projeleri gruplar; her sekmenin hesabı ayarlanabilir (TabAccN). Eski sürümde 2. sekme ayrı hesaptı, varsayılanı o kalır
 $tabCount = [Math]::Max(2, [int](Get-Pref TabCount))
 function Get-TabAcc([int]$t) { $v = Get-Pref "TabAcc$($t + 1)"; if ($null -ne $v) { [int]$v } elseif ($t -eq 1) { 1 } else { 0 } }
+# projeye özel hesap (Acc:<ad>) sekmenin hesabını geçersiz kılar
+function Get-ProjAcc([string]$name, [int]$tab) { $v = Get-Pref "Acc:$name"; if ($null -ne $v) { [int]$v } else { Get-TabAcc $tab } }
 # adlar ayarlarda (sekmeye sağ tık)
 $tabNames = @(foreach ($i in 1..$tabCount) { $v = Get-Pref "Acc$i"; if ($v) { $v } else { $L.acc -f $i } })
 $curTab = [Math]::Min([int](Get-Pref TabAlt), $tabCount - 1)
@@ -138,7 +207,7 @@ function Get-IconBitmap([string]$file, [int]$size = 256) {
     }
     New-Object Drawing.Bitmap $size, $size
 }
-function Get-ClaudeBitmap { Get-IconBitmap $claudeExe 256 }
+function Get-ClaudeBitmap { Get-IconBitmap $claudeIco 256 }
 
 function Find-Logo([string]$dir, [string]$name) {
     $own = Join-Path $iconDir "$name-logo.png"           # panelden "Logo seç" ile seçilen
@@ -249,6 +318,9 @@ function Get-Items {
 }
 
 # proje başına başlatma ayarı: Mode ('' | --continue | --resume), ek claude argümanları, ortam değişkenleri (satır başına AD=değer)
+# devriye önceliği, sırayla: f (odaklan) | h | m (varsayılan) | l | x (hiç çalıştırma)
+$prioKeys = 'f', 'h', 'm', 'l', 'x'
+function Get-Prio([string]$name) { $v = [string](Get-Pref "Prio:$name"); if ($v -in $prioKeys) { $v } else { 'm' } }
 function Get-Launch([string]$name) { @{ Mode = [string](Get-Pref "Mode:$name"); Args = [string](Get-Pref "Args:$name"); Env = [string](Get-Pref "Env:$name") } }
 function Get-ClaudeCmd([string]$name, [int]$acc, [int]$tab, [string]$flags) {
     $ln = Get-Launch $name
@@ -258,16 +330,17 @@ function Get-ClaudeCmd([string]$name, [int]$acc, [int]$tab, [string]$flags) {
 }
 
 # CLAUDE_CODE_DISABLE_TERMINAL_TITLE: claude terminal başlığını değiştirmesin, sekme proje adıyla kalsın
+# sekme işareti yoksa Get-Items sekme = hesap sayar: 0. sekme başka hesaptaysa da işaret yazılmalı
 function Get-EnvPrefix([int]$acc, [int]$tab) {
-    "`$env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE='1'; " + $(if ($tab) { "`$env:CLAUNCHPAD_TAB='$tab'; " }) + $(if ($acc) { "`$env:CLAUDE_CONFIG_DIR='$(Get-AccDir $acc)'; " })
+    "`$env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE='1'; " + $(if ($tab -or $acc) { "`$env:CLAUNCHPAD_TAB='$tab'; " }) + $(if ($acc) { "`$env:CLAUDE_CONFIG_DIR='$(Get-AccDir $acc)'; " })
 }
 
 function Set-Shortcut([string]$dir, [string]$name, [int]$tab) {
     if (-not $dir -or -not (Test-Path -LiteralPath $dir -PathType Container)) { throw ($L.noDir -f $dir) }
     if (-not $name) { $name = Split-Path $dir -Leaf }
     $name = $name -replace "['`"\\/:*?<>|]", ''
-    $acc = Get-TabAcc $tab; if ($acc) { Initialize-AccDir $acc }
-    $path = Join-Path (Get-LnkDir) "Claude - $name.lnk"
+    $acc = Get-ProjAcc $name $tab; if ($acc) { Initialize-AccDir $acc }
+    $path =Join-Path (Get-LnkDir) "Claude - $name.lnk"
     $tmp = Join-Path (Get-LnkDir) "claunchpad-$([guid]::NewGuid().ToString('N')).lnk"   # WScript dosya adını da ANSI'ye çevirir
     $l = $shell.CreateShortcut($tmp)
     $l.TargetPath = 'powershell.exe'
@@ -308,7 +381,7 @@ function Initialize-AccDir([int]$acc) {
 # projeyi başka sekmeye taşır; sekmenin hesabı farklıysa konuşmalar + hafıza da o hesaba kopyalanır
 function Move-ToTab($it, [int]$tab) {
     if ($tab -eq $it.Tab) { return }
-    $acc = Get-TabAcc $tab
+    $acc = Get-ProjAcc $it.Name $tab
     if ($acc -ne $it.Acc) { Copy-ClaudeHistory $it.Dir $it.Dir (Get-AccDir $it.Acc) (Get-AccDir $acc) }
     Set-Shortcut $it.Dir $it.Name $tab
 }
@@ -316,9 +389,17 @@ function Move-ToTab($it, [int]$tab) {
 # sekmenin hesabını değiştirir; içindeki projelerin kısayolları yeni hesaba geçer, geçmişleri kopyalanır
 function Set-TabAcc([int]$tab, [int]$acc) {
     Set-Pref "TabAcc$($tab + 1)" $acc
-    foreach ($it in Get-Items | Where-Object { $_.Tab -eq $tab -and $_.Acc -ne $acc }) {
+    # kendi hesabı seçilmiş projeler yerinde kalır
+    foreach ($it in Get-Items | Where-Object { $_.Tab -eq $tab -and $_.Acc -ne (Get-ProjAcc $_.Name $tab) }) {
         if ($it.Exists) { Copy-ClaudeHistory $it.Dir $it.Dir (Get-AccDir $it.Acc) (Get-AccDir $acc); Set-Shortcut $it.Dir $it.Name $tab }
     }
+}
+
+# tek projenin hesabı; $acc -lt 0 ya da sekmenin hesabıyla aynıysa sekmeyi izlemeye döner
+function Set-ProjAcc($it, [int]$acc) {
+    if ($acc -lt 0 -or $acc -eq (Get-TabAcc $it.Tab)) { Remove-Pref "Acc:$($it.Name)" } else { Set-Pref "Acc:$($it.Name)" $acc }
+    $acc = Get-ProjAcc $it.Name $it.Tab
+    if ($acc -ne $it.Acc) { if ($acc) { Initialize-AccDir $acc }; Copy-ClaudeHistory $it.Dir $it.Dir (Get-AccDir $it.Acc) (Get-AccDir $acc); Set-Shortcut $it.Dir $it.Name $it.Tab }
 }
 
 # Klasör yer değiştirince: içindeki/altındaki tüm kısayolları yeni yola çevir + geçmişi taşı
@@ -361,6 +442,9 @@ function Start-Claudes($items) {
         if ($wt) {
             # proje adı ve rengiyle; uygulamalar başlığı değiştiremez. wt'de ; komut ayırıcı -> \;
             $hex = ConvertTo-Hex $(if ($p.Col) { $p.Col } else { Get-ItemCol $p.Name $p.Tab })
+            # üstte Ctrl+tıklanır klasör bağlantısı (OSC 8; BEL sonlandırıcı, wt komut satırında \ sorun çıkarmasın)
+            $uri = ([uri]$p.Dir).AbsoluteUri -replace "'", "''"
+            $cmd = "Write-Host ([char]27+']8;;$uri'+[char]7+'[$($L.mExp)]'+[char]27+']8;;'+[char]7) -ForegroundColor Cyan; $cmd"
             $parts += "new-tab --title `"$title`" --tabColor $hex --suppressApplicationTitle -d `"$($p.Dir)`" powershell.exe -NoExit -Command `"$cmd`"" -replace ';', '\;'
         } else {
             # "start <başlık>" ile aç: doğrudan powershell.exe başlatılırsa Windows HKCU\Console'daki mavi PowerShell temasını uygular
@@ -376,7 +460,7 @@ function Rename-Project($it, [string]$new) {
     if (-not $new -or $new -ceq $it.Name) { return }
     if ($new -ne $it.Name -and (Get-Lnks | Where-Object { $_.BaseName -eq "Claude - $new" })) { throw ($L.already -f $new) }
     foreach ($s in '-logo.png', '-nologo') { $p = Join-Path $iconDir "$($it.Name)$s"; if (Test-Path -LiteralPath $p) { Move-Item -LiteralPath $p (Join-Path $iconDir "$new$s") -Force } }
-    foreach ($k in 'Mode', 'Args', 'Env', 'Color') { $v = Get-Pref "${k}:$($it.Name)"; if ($null -ne $v) { Set-Pref "${k}:$new" $v; Remove-Pref "${k}:$($it.Name)" } }
+    foreach ($k in 'Mode', 'Args', 'Env', 'Color', 'Prio', 'Acc', 'Extra') { $v = Get-Pref "${k}:$($it.Name)"; if ($null -ne $v) { Set-Pref "${k}:$new" $v; Remove-Pref "${k}:$($it.Name)" } }
     foreach ($k in 'Pins', 'Order') { $v = Get-Pref $k; if ($v) { Set-Pref $k ((@($v -split "`n") | ForEach-Object { if ($_ -eq $it.Name) { $new } else { $_ } }) -join "`n") } }
     $tmp = "$($it.Lnk).old"; Move-Item -LiteralPath $it.Lnk $tmp   # büyük/küçük harf değişiminde aynı dosya
     try { Set-Shortcut $it.Dir $new $it.Tab } catch { Move-Item -LiteralPath $tmp $it.Lnk; throw }
@@ -481,7 +565,212 @@ static class ClaunchpadLauncher {
 }
 function Set-PanelLnk([string]$path, [string]$extra) {
     $lnk = $shell.CreateShortcut($path); $lnk.TargetPath = Get-Launcher; $lnk.Arguments = $extra; $lnk.WorkingDirectory = $PSScriptRoot
-    if ($claudeExe) { $lnk.IconLocation = "$claudeExe,0" }; $lnk.Save()
+    if ($claudeIco) { $lnk.IconLocation = "$claudeIco,0" }; $lnk.Save()
+}
+
+# ---------- devriye modu ----------
+# her proje: önce birebir yedek (onceki), claude yeni kopyada (calisma) çalışır, ikinci claude kontrol eder;
+# yalnızca "VERDICT: OK" ise calisma projeye işlenir. Her projenin son $patrolKeep devriye kaydı kalır (Remove-OldPatrols).
+# durum kayıt defterinde: PatrolPid (çalışıyor), PatrolNow (şu anki proje), PatrolStop (panelden durdur isteği)
+$patrolRoot = Join-Path $HOME 'Claunchpad-Devriye'
+$patrolSkip = 'node_modules', '.venv', 'venv', '__pycache__'   # yeniden kurulabilir; projedekiler hiç dokunulmadan kalır
+$patrolOut  = 'DEVRIYE-RAPOR.md', 'DEVRIYE-SORUNLAR.md'          # devriye klasöründe kalır, projeye işlenmez
+$limitRx    = 'usage limit|limit reached|hit your .{0,20}limit|rate.?limit|out of (extra )?usage'   # ör. "You've hit your 5-hour limit"
+$extraDir   = '_devriye-ek'   # projenin klasör dışındaki parçaları (Extra:<ad>) kopyada bu alt klasörde
+function Get-Extras([string]$name, [string]$dir) {
+    foreach ($x in [string](Get-Pref "Extra:$name") -split '\r?\n') { $x = [Environment]::ExpandEnvironmentVariables($x.Trim()).TrimEnd('\')
+        # projenin içi ya da üstü olan yol çift kopya + çakışan geri yazma demek
+        if ($x -and -not "$x\".StartsWith("$($dir.TrimEnd('\'))\", 'OrdinalIgnoreCase') -and -not "$($dir.TrimEnd('\'))\".StartsWith("$x\", 'OrdinalIgnoreCase')) { $x } }
+}
+# limit mesajındaki sıfırlanma saati ("resets 6:10am", "resets Dec 3, 5pm"); bulunamazsa $null
+# shortcut: mesajdaki saat dilimi yok sayılıp yerel saat varsayılıyor; makine başka dilimdeyse çevrilmeli
+function Get-ResetTime([string[]]$msgs) {
+    $t = foreach ($s in $msgs) { if ($s -match 'resets\s+(?:([A-Za-z]{3})\w*\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)') {
+        $h = [int]$Matches[3] % 12 + $(if ($Matches[5] -eq 'pm') { 12 } else { 0 }); $now = Get-Date
+        $d = $(if ($Matches[1]) { [datetime]::ParseExact("$($Matches[1]) $($Matches[2]) $($now.Year)", 'MMM d yyyy', [Globalization.CultureInfo]::InvariantCulture) } else { $now.Date })
+        $d = $d.AddHours($h).AddMinutes([int]$Matches[4]); if ($d -lt $now.AddMinutes(-5)) { $d = $d.AddDays($(if ($Matches[1]) { 0 } else { 1 })) }; $d } }
+    $t | Sort-Object | Select-Object -First 1
+}
+# Copy-Tree'nin kopyalayacağı toplam bayt (robocopy /L: hiçbir şey yazmadan sayar)
+# shortcut: İngilizce robocopy özetindeki "Bytes" satırını okur; Türkçe Windows'ta 0 döner ve yer kontrolü gevşer, o zaman /UNILOG + ölçüm gerekir
+function Get-TreeBytes([string]$dir) {
+    $s = robocopy $dir "$env:TEMP\_claunchpad_none" /L /E /XJ /BYTES /R:0 /W:0 /NJH /NFL /NDL /NP /XD @patrolSkip | Select-String '^\s*Bytes\s*:\s*(\d+)'
+    [double]$(if ($s) { $s.Matches[0].Groups[1].Value } else { 0 })
+}
+function Copy-Tree([string]$from, [string]$to) {
+    $null = robocopy $from $to /E /XJ /R:1 /W:1 /NJH /NJS /NFL /NDL /NP /XD @patrolSkip
+    if ($LASTEXITCODE -ge 8) { throw "robocopy $from -> $to ($LASTEXITCODE)" }
+}
+# hedefte silinmemesi gerekenler: junction/symlink ve atlanan klasörler (node_modules…).
+# robocopy /MIR, /XJ olsa bile fazla klasörü silerken junction'ın içine girip hedefini boşaltır (30.11'de içerik böyle kayboldu).
+# her biri için kaynakta olmayan en üst atası korunur: o ata silinmez, içine kopyalama da yapılmaz
+function Get-Protected([string]$src, [string]$dst) {
+    $dst = $dst.TrimEnd('\'); $stack = [Collections.Stack]::new(); $stack.Push([IO.DirectoryInfo]$dst)
+    $out = while ($stack.Count) {
+        foreach ($c in $stack.Pop().GetDirectories()) {   # erişilemeyen klasör hata atar: emin olunamıyorsa geri yazma yapılmaz
+            if (-not ($c.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $patrolSkip -notcontains $c.Name) { $stack.Push($c); continue }
+            $p = ''; foreach ($part in $c.FullName.Substring($dst.Length + 1) -split '\\') { $p = $(if ($p) { "$p\$part" } else { $part }); if (-not (Test-Path -LiteralPath (Join-Path $src $p))) { break } }
+            Join-Path $dst $p; Join-Path $src $p } }   # /XD tam yolu kaynakta da eşleşmeli: kopyada aynı adla klasör varsa junction'ın içine yazmasın
+    @($out | Select-Object -Unique)
+}
+# çalışma kopyasındaki yeni/değişen dosyaları projeye yazar; ASLA silmez (/MIR /PURGE yasak: kullanıcı kararı, 01.12).
+# atlanan klasörler, junction'lar ve devriye dosyaları hedefte olduğu gibi kalır
+function Sync-Tree([string]$from, [string]$to, [string[]]$exclude) {
+    $prot = Get-Protected $from $to
+    $null = robocopy $from $to /E /XJ /R:1 /W:1 /NJH /NJS /NFL /NDL /NP /XD @patrolSkip @exclude @prot /XF @patrolOut
+    $LASTEXITCODE
+}
+# son VERDICT satırı tek başına OK olmalı (raporda alıntılanan "OK ya da REJECT" geçmez)
+function Test-Verdict([string]$report) { $m = [regex]::Matches($report, '(?m)^\W*VERDICT:(.*)$'); $m.Count -gt 0 -and $m[$m.Count - 1].Groups[1].Value.Trim() -match '^OK\W*$' }
+function Test-PatrolOn { $id = Get-Pref PatrolPid; [bool]($id -and (Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object ProcessName -eq 'powershell')) }
+function Get-AccLabel([int]$a) { Split-Path (Get-AccDir $a) -Leaf }
+function Invoke-PatrolClaude([string]$dir, [string]$prompt, [int]$acc, [string]$name, [string]$log, [int]$minutes, [string]$model) {
+    $in = "$log.prompt.txt"; [IO.File]::WriteAllText($in, $prompt, (New-Object Text.UTF8Encoding $false))
+    $old = $env:CLAUDE_CONFIG_DIR; $env:CLAUDE_CONFIG_DIR = $(if ($acc) { Get-AccDir $acc } else { $null })
+    # geçici dosyalar devriye klasöründe kalsın (testler %TEMP%'e yazıp klasör dışına taşıyordu)
+    $oldTmp = $env:TEMP, $env:TMP; $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force (Join-Path (Split-Path $log) 'tmp')).FullName
+    $env:CLAUNCHPAD_GUARD_ROOT = $dir   # kanca yazma sınırını buradan alır (claude'un cd'sinden değil)
+    $ln = Get-Launch $name; $set = @()
+    foreach ($kv in $ln.Env -split '\r?\n') { if ($kv -match '^\s*([A-Za-z_]\w*)\s*=(.*)$') { $set += $Matches[1]; Set-Item "env:$($Matches[1])" $Matches[2].Trim() } }
+    try {
+        # gözetimsiz: izin sorusu yok. Çalışma klasörü kopya olduğu için orijinal yalnızca kontrol onaylarsa değişir
+        # Start-Process .ps1 çalıştıramaz (npm kurulumu claude.ps1 verebilir): PATH'teki claude.exe/.cmd kullanılır
+        $exe = $(if ($claudeExe -like '*.ps1') { (Get-Command claude -All -CommandType Application -ErrorAction SilentlyContinue | Where-Object Extension -in '.exe', '.cmd' | Sort-Object { $_.Extension -ne '.exe' } | Select-Object -First 1).Source } else { $claudeExe })
+        $pr = Start-Process $exe -ErrorAction Stop -ArgumentList "-p --dangerously-skip-permissions --settings `"$guardSet`" $(if ($model -and $ln.Args -notmatch '--model') { "--model $model " })$($ln.Args)" -WorkingDirectory $dir -WindowStyle Hidden -PassThru `
+            -RedirectStandardInput $in -RedirectStandardOutput $log -RedirectStandardError "$log.err.txt"
+        $null = $pr.Handle   # tutulmazsa ExitCode boş döner
+        $end = (Get-Date).AddMinutes($minutes)
+        while (-not $pr.WaitForExit(5000)) {
+            $why = $(if (Get-Pref PatrolStop) { $L.pStopped } elseif ((Get-Date) -gt $end) { "timeout ($minutes min)" })
+            if ($why) { & taskkill.exe /T /F /PID $pr.Id *> $null; return $why }
+        }
+        if ($pr.ExitCode) { return "exit $($pr.ExitCode): $((Get-Content -LiteralPath "$log.err.txt", $log -Tail 3 -Encoding UTF8 -ErrorAction SilentlyContinue) -join ' ')" }
+    } finally { $env:CLAUDE_CONFIG_DIR = $old; $env:TEMP, $env:TMP = $oldTmp; Remove-Item env:CLAUNCHPAD_GUARD_ROOT -ErrorAction SilentlyContinue; foreach ($n in $set) { Remove-Item "env:$n" -ErrorAction SilentlyContinue } }
+}
+# limit dolunca o hesabı bu devriye boyunca bırakıp sıradaki hesapla aynı adımı tekrarlar.
+# yalnızca çalışma kopyasının geçmişi diğer hesaba kopyalanır: projenin kısayolu, hesabı ve geçmişi değişmez
+# hesap sırası: PatrolAccs (ör. "1,0" = önce claude-2, sonra claude-1); yoksa ek hesaplar önce, ana hesap (~\.claude) en son
+function Get-PatrolAccs { $v = [string](Get-Pref PatrolAccs); if ($v) { $v -split ',' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ } } else { @(Get-Accs | Where-Object { $_ }) + 0 } }
+# model: önceliğe göre (yüksek opus, orta sonnet, düşük haiku); kontrol adımı sonnet; projenin kendi --model ayarı varsa o geçerli
+$patrolModel = @{ f = 'opus'; h = 'opus'; m = 'sonnet'; l = 'haiku' }
+$patrolTime  = @{ f = 480; h = 240; m = 120; l = 45 }   # dakika: yüksek öncelikte daha uzun çalışır
+# tüm hesaplar dolunca durmaz: mesajdaki sıfırlanma saatine kadar bekler (bilgisayar uyumaz), sonra aynı adımı yeniden dener.
+# saat okunamazsa 60 dk bekler; adım başına 3 bekleyişten ya da 12 saatten uzun bekleme gerekirse (ör. haftalık limit) devriye biter
+function Invoke-PatrolStep($it, [string]$work, [string]$prompt, [string]$log, [int]$minutes, [string]$model) {
+    for ($wait = 0; ; $wait++) {
+        foreach ($a in @(Get-PatrolAccs)) {
+            if ($spent[$a]) { continue }
+            Copy-ClaudeHistory $it.Dir $work (Get-AccDir $it.Acc) (Get-AccDir $a)
+            $script:usedAcc = $a; $err = Invoke-PatrolClaude $work $prompt $a $it.Name $log $minutes $model
+            if ([string]$err -notmatch $limitRx) {
+                $k = "$($it.Acc)>$a"   # aynı hesap geçişi gece boyunca bir kez yazılır
+                if ($a -ne $it.Acc -and -not $accNoted[$k]) { $accNoted[$k] = $true; Add-Issue $it.Name ($L.pAccSw -f (Get-AccLabel $it.Acc), (Get-AccLabel $a)) }
+                return $err
+            }
+            $spent[$a] = [string]$err; Add-Issue $it.Name "$(Get-AccLabel $a): $err"
+        }
+        $until = Get-ResetTime @($spent.Values); if (-not $until) { $until = (Get-Date).AddMinutes(60) }
+        $until = $until.AddMinutes(2)
+        if ($wait -ge 3 -or $until -gt (Get-Date).AddHours(12)) { $script:allSpent = $true; return $L.pAllSpent }
+        $msg = $L.pWait -f $until.ToString('HH:mm'); $prev = Get-Pref PatrolNow
+        Add-Issue $it.Name $msg; Write-Host "  $msg" -ForegroundColor Yellow; Set-Pref PatrolNow $msg
+        while ((Get-Date) -lt $until) { if (Get-Pref PatrolStop) { return $L.pStopped }; Start-Sleep -Seconds 20 }
+        Set-Pref PatrolNow $prev; $script:spent = @{}
+    }
+}
+# son 5 devriyede bu projenin durumu (briefing'deki "## ad" altındaki kalın satır) ve raporu; prompt'a hazır yol verir
+function Get-PrevPatrols([string]$name, [string]$safe, [string]$run) {
+    Get-ChildItem -LiteralPath $patrolRoot -Directory | Where-Object { $_.FullName -ne $run -and $_.Name -match '^\d{4}-\d\d-\d\d_\d{4}$' } | Sort-Object Name -Descending | Select-Object -First 5 | ForEach-Object {
+        $b = [string](Get-Content -LiteralPath (Join-Path $_.FullName 'SABAH-BRIEFING.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
+        $m = [regex]::Match($b, "(?m)^## $([regex]::Escape($name))\r?\n\*\*(.+?)\*\*")
+        $r = Join-Path $_.FullName "$safe\DEVRIYE-RAPOR.md"   # işlenmişse calisma silinir, rapor buraya alınır
+        if (-not (Test-Path -LiteralPath $r)) { $r = Join-Path $_.FullName "$safe\calisma\DEVRIYE-RAPOR.md" }; $hasR = Test-Path -LiteralPath $r
+        if ($m.Success -or $hasR) { "$($_.Name): $(if ($m.Success) { $m.Groups[1].Value } else { '?' })$(if ($hasR) { " ($r)" })" } }
+}
+# projenin eski devriye kayıtlarından yalnızca en yeni ($patrolKeep - 1) tanesi kalır; yeni açılanla birlikte $patrolKeep olur (kullanıcı kararı, 01.12).
+# yalnızca devriye klasöründeki <tarih>\<proje> alt klasörü silinir; proje, briefing ve SORUNLAR.md'ye dokunulmaz.
+# rmdir junction'ın içine girmez (Remove-Item -Recurse PS 5.1'de girebilir)
+$patrolKeep = 2
+function Remove-OldPatrols([string]$safe, [string]$run, [string]$root = $patrolRoot) {
+    Get-ChildItem -LiteralPath $root -Directory | Where-Object { $_.FullName -ne $run -and $_.Name -match '^\d{4}-\d\d-\d\d_\d{4}$' -and $safe -and (Test-Path -LiteralPath (Join-Path $_.FullName $safe)) } |
+        Sort-Object Name -Descending | Select-Object -Skip ($patrolKeep - 1) | ForEach-Object { cmd /c rmdir /s /q "$(Join-Path $_.FullName $safe)" }
+}
+function Add-Issue([string]$name, [string]$text) {
+    [IO.File]::AppendAllText((Join-Path $patrolRoot 'SORUNLAR.md'), "`r`n## $(Get-Date -Format 'yyyy-MM-dd HH:mm') · $name`r`n$($text.Trim())`r`n", (New-Object Text.UTF8Encoding $false))
+}
+function Start-Patrol {
+    if (Test-PatrolOn) { Write-Host 'already running'; return }
+    $run = Join-Path $patrolRoot (Get-Date -Format 'yyyy-MM-dd_HHmm'); $null = New-Item -ItemType Directory -Force $run
+    $brief = Join-Path $run 'SABAH-BRIEFING.md'; $utf8 = New-Object Text.UTF8Encoding $false
+    [IO.File]::WriteAllText($brief, "# $($L.pBrief)  ·  $(Get-Date -Format 'yyyy-MM-dd HH:mm')`r`n", $utf8)
+    # izin atlansa da kancalar çalışır: silme ve klasör dışına yazma her araç çağrısında engellenir
+    $script:guardSet = Join-Path $run 'guard.json'
+    $hook = 'powershell -NoProfile -ExecutionPolicy Bypass -File "{0}" -Guard' -f ((Join-Path $PSScriptRoot 'panel.ps1') -replace '\\', '/')
+    [IO.File]::WriteAllText($guardSet, (@{ hooks = @{ PreToolUse = @(@{ matcher = 'Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit'; hooks = @(@{ type = 'command'; command = $hook }) }) } } | ConvertTo-Json -Depth 6), $utf8)
+    Set-Pref PatrolPid $PID; Remove-Pref PatrolStop; $script:spent = @{}; $script:accNoted = @{}; $script:allSpent = $false
+    # sıra: önce yüksek öncelik; aynı öncelikte PatrolFirst listesindekiler (satır başına proje adı) listedeki sırayla
+    $first = [Collections.Generic.List[string]]@([string](Get-Pref PatrolFirst) -split '\r?\n' | Where-Object { $_ })
+    # Claunchpad'in kendisi en sona: o gecenin sorun listesini görüp V3 için kendini geliştirsin
+    $all = @(Get-Items | Where-Object Exists | Sort-Object Dir -Unique)
+    $items = @($all | Where-Object { $_.Dir.TrimEnd('\') -ne $PSScriptRoot -and (Get-Prio $_.Name) -ne 'x' } |
+        Sort-Object @{ Expression = { [array]::IndexOf($prioKeys, (Get-Prio $_.Name)) } }, @{ Expression = { $k = $first.IndexOf($_.Name); if ($k -lt 0) { 9999 } else { $k } } }, Name)
+    # Claunchpad'in kendi satırı "çalıştırma" ise kendini geliştirme adımı da atlanır
+    if (-not ($all | Where-Object { $_.Dir.TrimEnd('\') -eq $PSScriptRoot -and (Get-Prio $_.Name) -eq 'x' })) {
+        $items += [pscustomobject]@{ Name = 'Claunchpad'; Dir = $PSScriptRoot; Acc = 0; Tab = 0; Self = $true } }
+    $null = [N]::SetThreadExecutionState(2147483649)   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED: bitene kadar uyuma
+    try {
+        $i = 0
+        foreach ($it in $items) {
+            $i++; if ((Get-Pref PatrolStop) -or $allSpent) { break }
+            Set-Pref PatrolNow "$($it.Name) ($i/$($items.Count))"
+            $safe = $it.Name -replace '[\\/:*?"<>|]', ''; $bak = Join-Path $run "$safe\onceki"; $work = Join-Path $run "$safe\calisma"; $log = Join-Path $run "$safe\claude"
+            Write-Host "[$(Get-Date -Format HH:mm)] $($it.Name)" -ForegroundColor Cyan
+            $report = $issues = $who = ''
+            $status = try {
+                if (-not (Get-ChildItem -LiteralPath $it.Dir -Force | Where-Object Name -ne '.git' | Select-Object -First 1)) { $L.pEmpty } else {
+                Remove-OldPatrols $safe $run   # yer kontrolünden önce: eski kopyaların yeri yeni yedeğe kalsın
+                # yedek + çalışma kopyası için yer yoksa hiç başlama: yarım yedekle devriye olmaz
+                $sz = Get-TreeBytes $it.Dir; $free = (Get-PSDrive (Split-Path $patrolRoot -Qualifier).TrimEnd(':')).Free
+                if ($free -lt 2 * $sz + 5GB) { throw ($L.pNoSpace -f [math]::Round($sz / 1GB, 1), [math]::Round($free / 1GB, 1)) }
+                Copy-Tree $it.Dir $bak
+                # ek klasörler yedeğin içine, oradan çalışma kopyasına: kontrol adımı hepsini birlikte karşılaştırır
+                $n = 0; $extras = @(foreach ($x in Get-Extras $it.Name $it.Dir) {
+                    if (-not (Test-Path -LiteralPath $x -PathType Container)) { Add-Issue $it.Name ($L.noDir -f $x); continue }
+                    $n++; $sub = "$extraDir\$n-$(Split-Path $x -Leaf)"; Copy-Tree $x (Join-Path $bak $sub); [pscustomobject]@{ Src = $x; Sub = $sub } })
+                Copy-Tree $bak $work
+                $pr = Get-Prio $it.Name
+                $prev = @(Get-PrevPatrols $it.Name $safe $run)
+                $prompt = ($L.pPrompt -f $it.Dir, $patrolRoot, $safe) + ' ' + $L["p_$pr"] + ' ' + $L.pRules + ' ' + $L.pApply + ' ' +
+                    $(if ($prev) { $L.pPrev -f ($prev -join '; ') } else { $L.pNoPrev }) +
+                    $(if ($extras) { ' ' + ($L.pExtra -f $extraDir, (($extras | ForEach-Object { "$($_.Sub) = $($_.Src)" }) -join '; ')) }) +
+                    $(if ($it.Self) { ' ' + ($L.pSelf -f (Join-Path $patrolRoot 'SORUNLAR.md')) })
+                $model = $(if ($it.Self) { 'opus' } else { $patrolModel[$pr] })
+                $script:usedAcc = -1; $err = Invoke-PatrolStep $it $work $prompt "$log-1.txt" $patrolTime[$pr] $model
+                $who = $model + $(if ($usedAcc -ge 0) { " · $(Get-AccLabel $usedAcc)" })
+                if (-not $err) { $err = Invoke-PatrolStep $it $work ($L.pVerify -f $it.Dir, $bak) "$log-2.txt" 60 'sonnet' }
+                $report = [string](Get-Content -LiteralPath (Join-Path $work 'DEVRIYE-RAPOR.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
+                $issues = [string](Get-Content -LiteralPath (Join-Path $work 'DEVRIYE-SORUNLAR.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
+                if ($err) { $L.pFail -f "$err · $($L.pNotApplied -f $work)" }
+                elseif (Test-Verdict $report) {
+                    $rc = Sync-Tree $work $it.Dir @((Join-Path $work $extraDir))
+                    foreach ($x in $extras) { $rc = [Math]::Max($rc, (Sync-Tree (Join-Path $work $x.Sub) $x.Src @())) }
+                    if ($rc -ge 8) { $L.pFail -f "robocopy ($rc), $bak" } else {
+                        # işlendi: calisma artık projenin aynısı, ikinci kopya tutulmaz; raporlar proje klasörüne alınır (yedek onceki'de kalır)
+                        foreach ($o in $patrolOut) { $s = Join-Path $work $o; if (Test-Path -LiteralPath $s) { Copy-Item -LiteralPath $s (Join-Path $run $safe) } }
+                        cmd /c rmdir /s /q "$work"
+                        $L.pDone -f $bak }
+                } else { $L.pHeld -f $work } }
+            } catch { $L.pFail -f $_.Exception.Message }
+            Write-Host "  $status  ($who)"
+            if ($issues -match '\S') { Add-Issue $it.Name $issues }
+            if ($status -like "$($L.pFail -f '')*") { Add-Issue $it.Name $status }
+            [IO.File]::AppendAllText($brief, "`r`n---`r`n## $($it.Name)`r`n**$status**  ·  $who`r`n`r`n$report`r`n" + $(if ($issues -match '\S') { "`r`n### $($L.pIssues)`r`n$issues`r`n" }), $utf8)
+        }
+        if ($i -lt $items.Count -or (Get-Pref PatrolStop)) { [IO.File]::AppendAllText($brief, "`r`n---`r`n**$(if ($allSpent) { $L.pAllSpent } else { $L.pStopped })**`r`n", $utf8) }
+    } finally { $userStop = [bool](Get-Pref PatrolStop); $null = [N]::SetThreadExecutionState(2147483648); Remove-Pref PatrolPid; Remove-Pref PatrolNow; Remove-Pref PatrolStop }
+    Start-Process $brief
+    # kendi bitince bilgisayar uyusun; panelden durdurulduysa kullanıcı başındadır, uyutma
+    if (-not $userStop) { $null = [Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false) }
 }
 
 if ($Install) {
@@ -492,6 +781,7 @@ if ($Install) {
     return
 }
 
+if ($Patrol) { Start-Patrol; return }
 if ($NoUI) { return }
 
 # ---------- arayüz (V2) ----------
@@ -502,6 +792,8 @@ $showEvt = New-Object Threading.EventWaitHandle $false, 'AutoReset', "$instName-
 $quitEvt = New-Object Threading.EventWaitHandle $false, 'AutoReset', "$instName-quit"   # yeniden başlatma: yeni pencere açılınca eskisi kapanır
 try { $own = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $own = $true }
 if (-not $own) { [void]$showEvt.Set(); return }
+# görev çubuğunda PowerShell grubuna değil kendi düğmesine düşsün
+[void][N]::SetCurrentProcessExplicitAppUserModelID('Claunchpad.Panel')
 
 # çizim yardımcıları + kontroller C#'ta: her karede PowerShell'de çizmek yavaş kalırdı
 if (-not ('ClButton' -as [type])) {
@@ -647,6 +939,9 @@ $accent = ConvertFrom-Hex (Get-Pref Accent); if (-not $accent) { $accent = $acce
 $white = [Drawing.Color]::White; $none = [Drawing.Color]::Empty
 $fsKey = [string](Get-Pref FontSize); $scale = $(switch ($fsKey) { 's' { 0.92 } 'l' { 1.12 } default { 1.0 } })
 $compact = (Get-Pref Density) -eq 'compact'
+$showBranch = (Get-Pref ShowBranch) -ne '0'   # satırda git dalı, varsayılan açık
+# satırda hesap rozeti: ayarlanmadıysa birden çok hesap varsa açık
+$showAcc = $(if ($null -ne (Get-Pref ShowAcc)) { (Get-Pref ShowAcc) -eq '1' } else { @(Get-Accs).Count -gt 1 })
 function New-Font([float]$size, [string]$face = 'Segoe UI') { New-Object Drawing.Font $face, ($size * $scale) }
 $fTitle = New-Font 15 'Segoe UI Semibold'; $fBig = New-Font 24 'Segoe UI Semibold'; $fBrand = New-Font 11.5 'Segoe UI Semibold'
 $fName  = New-Font 10 'Segoe UI Semibold'; $fSub = New-Font 8.5; $fSide = New-Font 9.5; $fSideB = New-Font 9.5 'Segoe UI Semibold'
@@ -746,6 +1041,7 @@ $list = New-Object ClCanvas -Property @{ Left = $x0 - 10; Top = 122; Width = $W 
     BackColor = $pal.bg; AllowDrop = $true; AccessibleName = 'Projects' }
 $bAdd = New-Btn $L.add $x0 ($H - 52) 140 34 'Bottom,Left' 'primary' $glyph.add
 $bNew = New-Btn $L.new ($x0 + 148) ($H - 52) 128 34 'Bottom,Left' 'default'
+$bPatrol = New-Btn $L.patrolOff ($W - $mx - 250) ($H - 52) 250 34 'Bottom,Right' 'default'; $tip.SetToolTip($bPatrol, $L.patrolDesc)
 $tip.SetToolTip($bAdd, "$($L.pickAdd)  (Ctrl+O)"); $tip.SetToolTip($bNew, "$($L.new)  (Ctrl+N)"); $tip.SetToolTip($bAll, "$($L.openAll)  (Ctrl+Shift+Enter)")
 $edit = New-Object Windows.Forms.TextBox -Property @{ BorderStyle = 'None'; Visible = $false; BackColor = $pal.field; ForeColor = $pal.fg }   # satır içi yeniden adlandırma
 $editCtx = @{ kind = ''; obj = $null }
@@ -761,7 +1057,7 @@ $f.Add_Paint({ param($s, $e)
     [ClUI]::Text($g, $title, $fTitle, (RF $x 18 ($tw + 4) 40), $pal.fg, $tfL)
     [ClUI]::Text($g, [string]$rows.Count, $fSide, (RF ($x + $tw + 10) 21 50 40), $pal.muted, $tfL)
     $hy = $f.ClientSize.Height - 52; $hx = $bNew.Right + 16
-    [ClUI]::Text($g, $L.hint, $fSub, (RF $hx $hy ($f.ClientSize.Width - $mx - $hx) 34), $pal.muted, ($tfR -bor [Windows.Forms.TextFormatFlags]::EndEllipsis))
+    [ClUI]::Text($g, $L.hint, $fSub, (RF $hx $hy ($bPatrol.Left - 16 - $hx) 34), $pal.muted, ($tfR -bor [Windows.Forms.TextFormatFlags]::EndEllipsis))
 })
 
 # ---------- kenar çubuğu: sekmeler ----------
@@ -876,13 +1172,19 @@ $tabMenu.Add_Opening({
         $colCache.Remove($id)
         # masaüstü ikonlarının çerçevesi sekme rengini taşır
         Try-Do { foreach ($it in @($allRows | Where-Object { $_.Tab -eq $id -and $_.Exists })) { Set-Shortcut $it.Dir $it.Name $it.Tab } } }
-    $tAcc.DropDownItems.Clear(); $cur = Get-TabAcc $menuTab
-    $accs = @(@(Get-Accs) + $cur | Sort-Object -Unique)
+    Add-AccItems $tAcc (Get-TabAcc $menuTab) $false { param($a) if ($a -ne (Get-TabAcc $menuTab)) { $tab = $menuTab; Try-Do { if ($a) { Initialize-AccDir $a }; Set-TabAcc $tab $a } } } })
+# hesap alt menüsü: mevcut hesaplar + yeni ayrı hesap; $useTab = "sekmenin hesabı" seçeneği (-1, projeler için)
+function Add-AccItems($item, [int]$cur, [bool]$useTab, [scriptblock]$pick) {
+    $item.DropDownItems.Clear(); $script:accPick = $pick
+    if ($useTab) { $m = $item.DropDownItems.Add($L.accTab); $m.Tag = -1; $m.Checked = $cur -lt 0; $m.Add_Click({ param($s) & $accPick $s.Tag }); [void]$item.DropDownItems.Add('-') }
+    $accs = @(@(Get-Accs) + [Math]::Max(0, $cur) | Sort-Object -Unique)
     foreach ($a in @($accs) + ($accs[-1] + 1)) {   # son: yeni ayrı hesap
         $t = $(if ($a -eq 0) { $L.accMain } elseif ($a -in $accs) { $L.accSep -f ($a + 1) } else { $L.accNew })
-        $m = $tAcc.DropDownItems.Add($t); $m.Tag = $a; $m.Checked = $a -eq $cur
-        $m.Add_Click({ param($s) if ($s.Tag -ne (Get-TabAcc $menuTab)) { $tab = $menuTab; Try-Do { if ($s.Tag) { Initialize-AccDir $s.Tag }; Set-TabAcc $tab $s.Tag } } })
-    } })
+        if ($a -in $accs) { $em = Get-AccEmail $a; if ($em) { $t += "   ·   $em" } }   # e-posta yalnızca burada görünür
+        $m = $item.DropDownItems.Add($t); $m.Tag = $a; $m.Checked = $a -eq $cur
+        $m.Add_Click({ param($s) & $accPick $s.Tag })
+    }
+}
 # renk alt menüsü: palet + özel renk; $useTab = "sekmenin rengi" seçeneği (projeler için)
 function Add-ColorItems($item, $cur, [bool]$useTab, [scriptblock]$pick) {
     $item.DropDownItems.Clear(); $names = $L.colNames -split '\|'; $script:colorPick = $pick
@@ -913,20 +1215,22 @@ function Select-Row([int]$j) {
 function Get-RowLayout([float]$top) {
     $w = $list.ClientSize.Width - 8; $cy = $top + $rowH / 2; $is = [int]($(if ($compact) { 24 } else { 34 }) * $scale); $bs = [int](30 * $scale)
     $lay = @{ Row = (RF 0 ($top + 2) $w ($rowH - 4)); Icon = (RF 12 ($cy - $is / 2) $is $is); Cy = $cy; TextX = 12 + $is + 14 }
-    # düğmeler hep görünür: Test, Klasör, Claude ▶, ⋯
+    # düğmeler hep görünür: Öncelik, Test, Klasör, Claude ▶, ⋯
     $lay.More = RF ($w - 8 - $bs) ($cy - $bs / 2) $bs $bs
     $rw = [int](92 * $scale); $dw = [int](82 * $scale); $tw = [int](64 * $scale)
-    $lay.Run = RF ($lay.More.X - 6 - $rw) ($cy - $bs / 2) $rw $bs
+    $ax = $lay.More.X; if ($showAcc) { $aw = [int](28 * $scale); $ah = [int](18 * $scale); $ax -= 6 + $aw; $lay.Acc = RF $ax ($cy - $ah / 2) $aw $ah }   # hesap rozeti: ▶ ile ⋯ arasında, hep aynı sütunda
+    $lay.Run = RF ($ax - 6 - $rw) ($cy - $bs / 2) $rw $bs
     $lay.Dir = RF ($lay.Run.X - 6 - $dw) ($cy - $bs / 2) $dw $bs
     $lay.Test = RF ($lay.Dir.X - 6 - $tw) ($cy - $bs / 2) $tw $bs
-    $lay.MetaR = $lay.Test.X - 14
+    $pw = [int](84 * $scale); $lay.Prio = RF ($lay.Test.X - 6 - $pw) ($cy - $bs / 2) $pw $bs
+    $lay.MetaR = $lay.Prio.X - 14
     $lay
 }
 function Hit-List($pt) {   # @{ i; part = Run|More|Icon|Row } ya da $null
     $i = [int][Math]::Floor(($pt.Y + $scroll) / $rowH); if ($i -lt 0 -or $i -ge $rows.Count) { return }
     $lay = Get-RowLayout ($i * $rowH - $scroll); $x = [float]$pt.X; $y = [float]$pt.Y
     if (-not $lay.Row.Contains($x, $y)) { return }
-    foreach ($k in 'Run', 'Dir', 'Test', 'More', 'Icon') { if ($lay[$k].Contains($x, $y)) { return @{ i = $i; part = $k } } }
+    foreach ($k in 'Run', 'Dir', 'Test', 'Prio', 'More', 'Icon') { if ($lay[$k].Contains($x, $y)) { return @{ i = $i; part = $k } } }
     @{ i = $i; part = 'Row' }
 }
 $culture = [Globalization.CultureInfo]::GetCultureInfo($(if ($lang -eq 'tr') { 'tr-TR' } else { 'en-US' }))
@@ -946,6 +1250,8 @@ function Draw-Row($g, $it, [float]$top, [int]$i, [bool]$lifted) {
     if ($isSel -or $lifted) { [ClUI]::Fill($g, (RF ($r.X + 3) ($cy - 9) 3 18), 1.5, $it.Col) }   # projenin (Terminal sekmesinin) rengi
     $ic = $icons[$it.Icon]; if ($ic) { $g.DrawImage($ic, $lay.Icon) }
     foreach ($k in 'Test', 'Dir', 'Run') { Draw-RowBtn $g $lay[$k] $k ($isHov -and $hover.part -eq $k) $it.Exists }
+    if ($showAcc) { [ClUI]::Fill($g, $lay.Acc, $lay.Acc.Height / 2, $tabCols[$it.Acc % $tabCols.Count]); [ClUI]::Text($g, "C$($it.Acc + 1)", $fSub, $lay.Acc, $white, $tfC) }   # C1 turuncu, C2 mor: ▶ hangi hesapla açılır
+    Draw-PrioBtn $g $lay.Prio $it.Prio ($isHov -and $hover.part -eq 'Prio')
     if ($isHov -and $hover.part -eq 'More') { [ClUI]::Fill($g, $lay.More, 7, $pal.line) }
     [ClUI]::Text($g, $glyph.more, $fIco, (RF $lay.More.X ($lay.More.Y + 1) $lay.More.Width $lay.More.Height), $pal.fg, $tfC)
     # sağdaki bilgiler, sağdan sola: son kullanım, git dalı, (aramada) sekme
@@ -966,13 +1272,13 @@ function Draw-Row($g, $it, [float]$top, [int]$i, [bool]$lifted) {
     $px = $tx + $nw + 6
     if ($it.Pin) { [ClUI]::Text($g, $glyph.pin, $fIcoS, (RF $px ($ny + 1) 14 20), $accent, 0); $px += 18 }
     if ($compact) { if ($avail - ($px - $tx) -gt 40) { [ClUI]::Text($g, $sub, $fSub, (RF ($px + 4) $ny ($avail - ($px - $tx) - 4) 20), $sc, $tfP) } }
-    else { $sx = $tx
-        if ($it.Branch) {   # git dalı (+ kaydedilmemiş değişiklik noktası), yolun önünde
+    else { $sx = $tx; $g.SetClip((RF $tx $top $avail $rowH))   # alt satır sağdaki rozet/zamanın üstüne taşmasın
+        if ($showBranch -and $it.Branch) {   # git dalı (+ kaydedilmemiş değişiklik noktası), yolun önünde
             $bw = [Math]::Min([ClUI]::Width($it.Branch, $fSub), 140)
             [ClUI]::Text($g, $glyph.branch, $fIcoS, (RF $sx ($cy + 2) 12 18), $pal.muted, 0); [ClUI]::Text($g, $it.Branch, $fSub, (RF ($sx + 15) ($cy + 1) ($bw + 2) 18), $pal.fg, $tfL); $sx += 15 + $bw + 4
             if ($gitDirty[$it.Dir] -eq $true) { $b = New-Object Drawing.SolidBrush $accent; $g.FillEllipse($b, $sx + 1, $cy + 8, 6, 6); $b.Dispose(); $sx += 10 }
             [ClUI]::Text($g, '·', $fSub, (RF ($sx + 2) ($cy + 1) 10 18), $pal.muted, 0); $sx += 14 }
-        [ClUI]::Text($g, $sub, $fSub, (RF $sx ($cy + 1) ($avail - ($sx - $tx)) 18), $sc, $tfP) }
+        [ClUI]::Text($g, $sub, $fSub, (RF $sx ($cy + 1) ($avail - ($sx - $tx)) 18), $sc, $tfP); $g.ResetClip() }
 }
 # satırdaki düğme: Claude ▶ vurgu renginde, Test ve Klasör sade
 function Draw-RowBtn($g, $r, [string]$k, [bool]$hot, [bool]$ok) {
@@ -982,6 +1288,15 @@ function Draw-RowBtn($g, $r, [string]$k, [bool]$hot, [bool]$ok) {
     [ClUI]::Fill($g, $r, 7, $bg); if ($k -ne 'Run') { [ClUI]::Line($g, $r, 7, $pal.line, 1) }
     $w = 16 + [ClUI]::Width($txt, $fBtn); $x = $r.X + ($r.Width - $w) / 2
     [ClUI]::Text($g, $gl, $fIcoS, (RF $x ($r.Y + 1) 14 $r.Height), $fc, 0); [ClUI]::Text($g, $txt, $fBtn, (RF ($x + 16) $r.Y ($w - 14) $r.Height), $fc, $tfL)
+}
+# öncelik düğmesi: renkli nokta + ad (yüksek kırmızı, orta sarı, düşük gri)
+$prioCol = @{ f = [Drawing.Color]::FromArgb(170, 90, 230); h = [Drawing.Color]::FromArgb(232, 92, 80); m = [Drawing.Color]::FromArgb(232, 172, 60); l = $pal.muted; x = $pal.line }
+function Draw-PrioBtn($g, $r, [string]$v, [bool]$hot) {
+    $txt = ($L.prioNames -split '\|')[[array]::IndexOf($prioKeys, $v)]
+    [ClUI]::Fill($g, $r, 7, $(if ($hot) { $pal.hover } else { $pal.field })); [ClUI]::Line($g, $r, 7, $pal.line, 1)
+    $w = 14 + [ClUI]::Width($txt, $fBtn); $x = $r.X + ($r.Width - $w) / 2; $cy = $r.Y + $r.Height / 2
+    $b = New-Object Drawing.SolidBrush $prioCol[$v]; $g.FillEllipse($b, $x, $cy - 4, 8, 8); $b.Dispose()
+    [ClUI]::Text($g, $txt, $fBtn, (RF ($x + 14) $r.Y ($w - 12) $r.Height), $pal.fg, $tfL)
 }
 function Draw-Empty($g) {
     $w = $list.Width; $cy = [int]($list.Height / 2) - $(if ($query) { 40 } else { 90 })
@@ -1079,8 +1394,8 @@ $list.Add_MouseMove({ param($s, $e)
     $h = Hit-List $e.Location; $hi = $(if ($h) { $h.i } else { -1 }); $hp = $(if ($h) { $h.part } else { '' })
     if ($hi -ne $hover.i -or $hp -ne $hover.part) {
         $hover.i = $hi; $hover.part = $hp
-        $tip.SetToolTip($list, $(switch ($hp) { 'Run' { "$($L.mOpen)  (Enter)" } 'Dir' { $L.mExp } 'Test' { $L.test } 'More' { $L.more } 'Icon' { $L.logoTip } default { '' } }))
-        $list.Cursor = $(if ($hp -in 'Run', 'Dir', 'Test', 'More', 'Icon') { $hand } else { $arrow }); $list.Invalidate()
+        $tip.SetToolTip($list, $(switch ($hp) { 'Run' { "$($L.mOpen)  (Enter)" } 'Dir' { $L.mExp } 'Test' { $L.test } 'Prio' { $L.prio } 'More' { $L.more } 'Icon' { $L.logoTip } default { '' } }))
+        $list.Cursor = $(if ($hp -in 'Run', 'Dir', 'Test', 'Prio', 'More', 'Icon') { $hand } else { $arrow }); $list.Invalidate()
     } })
 $list.Add_MouseLeave({ if ($hover.i -ge 0) { $hover.i = -1; $hover.part = ''; $list.Invalidate() } })
 $list.Add_MouseUp({ param($s, $e)
@@ -1094,7 +1409,7 @@ $list.Add_MouseUp({ param($s, $e)
     if ($e.Button -eq 'Right') { if ($h) { $menu.Show($list, $e.Location) }; return }
     if (-not $p -or -not $h -or $h.i -ne $p.i -or $h.part -ne $p.part) { return }
     $it = $rows[$h.i]
-    switch ($h.part) { 'Run' { Open-Claude $it $null } 'Dir' { if ($it.Exists) { Start-Process explorer.exe $it.Dir } } 'Test' { if ($it.Exists) { Open-Test $it } } 'More' { Show-RowMenu } 'Icon' { if ($it.Exists) { Pick-Logo $it } } } })
+    switch ($h.part) { 'Run' { Open-Claude $it $null } 'Dir' { if ($it.Exists) { Start-Process explorer.exe $it.Dir } } 'Test' { if ($it.Exists) { Open-Test $it } } 'Prio' { Show-PrioMenu $it $e.Location } 'More' { Show-RowMenu } 'Icon' { if ($it.Exists) { Pick-Logo $it } } } })
 $list.Add_DoubleClick({ $h = Hit-List $list.PointToClient([Windows.Forms.Cursor]::Position); if ($h -and $h.part -eq 'Row') { Open-Claude $rows[$h.i] $null } })
 $list.Add_MouseWheel({ param($s, $e) Set-Scroll ($scroll - [Math]::Sign($e.Delta) * $rowH) })
 $list.Add_Resize({ Set-Scroll $scroll })
@@ -1144,7 +1459,7 @@ $f.Add_KeyPress({ param($s, $e)
     if ($f.ActiveControl -in $list, $side -and -not [char]::IsControl($e.KeyChar) -and $e.KeyChar -ne ' ') {
         [void]$search.Focus(); $search.Text += $e.KeyChar; $search.SelectionStart = $search.Text.Length; $e.Handled = $true } })
 
-$f.Controls.AddRange(@($list, $bAll, $bSort, $bAdd, $bNew, $side))
+$f.Controls.AddRange(@($list, $bAll, $bSort, $bAdd, $bNew, $bPatrol, $side))
 
 # ---------- ayarlar ----------
 $pSet = New-Object Windows.Forms.Panel -Property @{ Left = $sideW; Top = 0; Width = $W - $sideW; Height = $H; Anchor = 'Top,Bottom,Left,Right'; AutoScroll = $true; BackColor = $pal.bg; Visible = $false }
@@ -1174,6 +1489,8 @@ Add-Row $L.accentLbl { param($y) $x = $cx
         $b.Add_Click({ param($s) if ($s.Tag.ToArgb() -ne $accent.ToArgb()) { Set-Pref Accent (ConvertTo-Hex $s.Tag); & $restart } }); $pSet.Controls.Add($b); $x += 40
     } }
 Add-Row $L.density { param($y) New-Choice $pSet $cx $y $cw @(@('comfy', $L.dComfy), @('compact', $L.dCompact)) $(if ($compact) { 'compact' } else { 'comfy' }) { param($v) if (($v -eq 'compact') -ne $compact) { Set-Pref Density $v; & $restart } } }
+Add-Row $L.showAcc { param($y) New-Choice $pSet $cx $y $cw @(@('1', $L.on), @('0', $L.off)) $(if ($showAcc) { '1' } else { '0' }) { param($v) Set-Pref ShowAcc $v; $script:showAcc = $v -eq '1'; $list.Invalidate() } }
+Add-Row $L.showBranch { param($y) New-Choice $pSet $cx $y $cw @(@('1', $L.on), @('0', $L.off)) $(if ($showBranch) { '1' } else { '0' }) { param($v) Set-Pref ShowBranch $v; $script:showBranch = $v -eq '1'; $list.Invalidate() } }
 Add-Row $L.fontSize { param($y) New-Choice $pSet $cx $y $cw @(@('s', $L.fsS), @('m', $L.fsM), @('l', $L.fsL)) $(if ($fsKey -in 's', 'l') { $fsKey } else { 'm' }) { param($v) if ($v -ne $(if ($fsKey -in 's', 'l') { $fsKey } else { 'm' })) { Set-Pref FontSize $v; & $restart } } }
 $sy += 22
 Add-Section $L.secBeh
@@ -1261,7 +1578,7 @@ function Refresh-List($keep) {
         if (-not $it.Exists) { $found = Find-Moved $it.Dir; if ($found) { Update-Location $it.Dir $found; $it.Dir = $found; $it.Exists = $true } }   # otomatik onar
         $last = Get-LastUsed $it.Dir $it.Acc; if ($launched[$it.Lnk] -gt $last) { $last = $launched[$it.Lnk] }
         $o = [array]::IndexOf($order, $it.Name)
-        $it | Add-Member -NotePropertyMembers @{ Pin = $it.Name -in $pins; Ord = $(if ($o -ge 0) { $o } else { 99999 }); Last = $last; Branch = $(if ($it.Exists) { Get-GitBranch $it.Dir }) }
+        $it | Add-Member -NotePropertyMembers @{ Pin = $it.Name -in $pins; Prio = (Get-Prio $it.Name); Ord = $(if ($o -ge 0) { $o } else { 99999 }); Last = $last; Branch = $(if ($it.Exists) { Get-GitBranch $it.Dir }) }
         if (-not $icons[$it.Icon]) { $icons[$it.Icon] = Get-RowIcon $it.Icon }
         if ($it.Tab -notin $tabOrder) { [void]$tabOrder.Add($it.Tab); if ($it.Tab -ge $tabCount) { $script:tabCount = $it.Tab + 1 } }   # silinmiş/bilinmeyen sekmedeki proje kaybolmasın
     }
@@ -1298,17 +1615,18 @@ function Try-Do([scriptblock]$sb) {
 $launchCtx = @{ mode = '*' }
 function Show-Launch($it) {
     $ln = Get-Launch $it.Name; $m = Get-Pref "Mode:$($it.Name)"; $launchCtx.mode = $(if ($null -eq $m) { '*' } else { [string]$m })
-    $d = New-Dialog ($L.launchTitle -f $it.Name) 480 372
+    $d = New-Dialog ($L.launchTitle -f $it.Name) 480 462
     $d.Controls.Add((New-Text $L.lMode 20 18 $fSideB))
     New-Choice $d 20 44 440 @(@('*', $L.lDefault), @('', $L.lNew), @('--continue', $L.lCont), @('--resume', $L.lPick)) $launchCtx.mode { param($v) $launchCtx.mode = $v }
     $d.Controls.Add((New-Text $L.lArgs 20 96 $fSideB)); $ta = New-Input $d 20 122 440 34; $ta.Text = $ln.Args
     $d.Controls.Add((New-Text $L.lEnv 20 170 $fSideB)); $te = New-Input $d 20 196 440 84 -Multi; $te.Text = $ln.Env -replace '\r?\n', "`r`n"
-    $d.Controls.Add((New-Text $L.lNote 20 290 $fSub $pal.muted))
-    $ok = New-Btn $L.ok 272 322 92 34 'Top,Left' 'primary'; $ok.DialogResult = 'OK'; $no = New-Btn $L.cancel 368 322 92 34; $no.DialogResult = 'Cancel'
+    $d.Controls.Add((New-Text $L.lExtra 20 290 $fSideB)); $tx = New-Input $d 20 316 440 60 -Multi; $tx.Text = [string](Get-Pref "Extra:$($it.Name)") -replace '\r?\n', "`r`n"
+    $d.Controls.Add((New-Text $L.lNote 20 384 $fSub $pal.muted))
+    $ok = New-Btn $L.ok 272 412 92 34 'Top,Left' 'primary'; $ok.DialogResult = 'OK'; $no = New-Btn $L.cancel 368 412 92 34; $no.DialogResult = 'Cancel'
     $d.Controls.AddRange(@($ok, $no)); $d.CancelButton = $no
     if ($d.ShowDialog($f) -eq 'OK') {
         if ($launchCtx.mode -eq '*') { Remove-Pref "Mode:$($it.Name)" } else { Set-Pref "Mode:$($it.Name)" $launchCtx.mode }
-        foreach ($kv in @(@('Args', $ta.Text.Trim()), @('Env', ($te.Text.Trim() -replace '\r\n', "`n")))) { if ($kv[1]) { Set-Pref "$($kv[0]):$($it.Name)" $kv[1] } else { Remove-Pref "$($kv[0]):$($it.Name)" } }
+        foreach ($kv in @(@('Args', $ta.Text.Trim()), @('Env', ($te.Text.Trim() -replace '\r\n', "`n")), @('Extra', ($tx.Text.Trim() -replace '\r\n', "`n")))) { if ($kv[1]) { Set-Pref "$($kv[0]):$($it.Name)" $kv[1] } else { Remove-Pref "$($kv[0]):$($it.Name)" } }
         Try-Do { Set-Shortcut $it.Dir $it.Name $it.Tab }   # masaüstü kısayolu da aynı ayarlarla açılsın
     }
     $d.Dispose()
@@ -1339,6 +1657,7 @@ $codeExe = $(if ($codeCmd) { $e = Join-Path (Split-Path (Split-Path $codeCmd)) '
 $mCode = if ($codeExe) { Add-Menu $L.mCode { Start-Process $codeExe -ArgumentList "`"$((Sel).Dir)`"" -WindowStyle Hidden } }
 $mCopy = Add-Menu $L.mCopy { [Windows.Forms.Clipboard]::SetText((Sel).Dir) }
 $mAlt  = $menu.Items.Add($L.mAlt)   # alt menü: diğer sekmeler, açılırken doldurulur
+$mAcc  = $menu.Items.Add($L.tabAcc)
 $mMove = Add-Menu $L.mMove { $it = Sel; $p = Pick-Folder ($L.moveTo -f $it.Name) $projRoot; if ($p) { Try-Do { Move-Project $it.Dir $p | Out-Null } } }
 $mRel  = Add-Menu $L.mRel { $it = Sel; $p = Pick-Folder ($L.relTo -f $it.Name) $projRoot; if ($p) { Try-Do { Update-Location $it.Dir $p } } }
 [void]$menu.Items.Add('-')
@@ -1346,22 +1665,48 @@ $mDel  = Add-Menu $L.mDel { $it = Sel
     if ([Windows.Forms.MessageBox]::Show($f, ($L.delAsk -f $it.Name), $L.del, 'YesNo') -eq 'Yes') { Try-Do { Remove-Item -LiteralPath $it.Lnk; Remove-ProjectIcons $it.Name } } } 'Del'
 $menu.Add_Opening({ param($s, $e)
     $it = Sel; if (-not $it) { $e.Cancel = $true; return }
-    foreach ($m in $mOpen, $mCont, $mPick, $mTest, $mExp, $mCode, $mCopy, $mMove, $mLogo, $mLetter, $mAlt, $mLaunch, $mRen) { if ($m) { $m.Enabled = $it.Exists } }
+    foreach ($m in $mOpen, $mCont, $mPick, $mTest, $mExp, $mCode, $mCopy, $mMove, $mLogo, $mLetter, $mAlt, $mAcc, $mLaunch, $mRen) { if ($m) { $m.Enabled = $it.Exists } }
     $mPin.Text = $(if ($it.Pin) { $L.mUnpin } else { $L.mPin })
     $mAlt.DropDownItems.Clear()
     foreach ($a in $tabOrder) { if ($a -ne $it.Tab) {
         $m = $mAlt.DropDownItems.Add((Get-TabName $a), [ClUI]::Dot((Get-TabCol $a), 12)); $m.Tag = $a; $m.Add_Click({ param($s) $it = Sel; Try-Do { Move-ToTab $it $s.Tag } }) } }
+    $ownAcc = Get-Pref "Acc:$($it.Name)"
+    Add-AccItems $mAcc $(if ($null -ne $ownAcc) { [int]$ownAcc } else { -1 }) $true { param($a) $it = Sel; Try-Do { Set-ProjAcc $it $a } }
     $own = ConvertFrom-Hex (Get-Pref "Color:$($it.Name)")
     Add-ColorItems $mCol $own $true { param($c) $it = Sel; if ($c) { Set-Pref "Color:$($it.Name)" (ConvertTo-Hex $c) } else { Remove-Pref "Color:$($it.Name)" }; Refresh-List }
     $mRel.Font = New-Object Drawing.Font $menu.Font, ($(if ($it.Exists) { 'Regular' } else { 'Bold' }))
 })
 
 # sıralama menüsü
+$prioMenu = New-Object Windows.Forms.ContextMenuStrip -Property @{ ShowImageMargin = $true; Font = $fMenu }
+$prioIt = $null; $i = 0
+foreach ($v in $prioKeys) { $m = $prioMenu.Items.Add(($L.prioNames -split '\|')[$i], [ClUI]::Dot($prioCol[$v], 12)); $m.Tag = $v; $i++
+    $m.Add_Click({ param($s) if ($s.Tag -eq 'm') { Remove-Pref "Prio:$($prioIt.Name)" } else { Set-Pref "Prio:$($prioIt.Name)" $s.Tag }; $prioIt.Prio = $s.Tag; $list.Invalidate() }) }
+function Show-PrioMenu($it, $pt) { $script:prioIt = $it; foreach ($m in $prioMenu.Items) { $m.Checked = $m.Tag -eq $it.Prio }; $prioMenu.Show($list, $pt) }
 $sortMenu = New-Object Windows.Forms.ContextMenuStrip -Property @{ ShowImageMargin = $true; Font = $fMenu }
 $sortMenu.Add_Opening({ $sortMenu.Items.Clear(); $n = $L.sortNames -split '\|'; $i = 0
     foreach ($m in 'manual', 'recent', 'name') { $it = $sortMenu.Items.Add($n[$i]); $it.Tag = $m; $it.Checked = $m -eq $sortMode; $it.Add_Click({ param($s) Set-Sort $s.Tag }); $i++ } })
 $bSort.Add_Click({ $sortMenu.Show($bSort, (New-Object Drawing.Point 0, ($bSort.Height + 2))) })
 $bAll.Add_Click({ Open-Many $rows })
+# devriye: ayrı süreçte çalışır, panel kapansa da sürer; durum kayıt defterinden 2 sn'de bir okunur
+function Update-PatrolBtn {
+    $on = Test-PatrolOn; $now = [string](Get-Pref PatrolNow); if ($now.Length -gt 26) { $now = $now.Substring(0, 25) + '…' }
+    $txt = $(if (-not $on) { $L.patrolOff } elseif (Get-Pref PatrolStop) { $L.patrolStopping } else { $L.patrolOn -f $now })
+    if ($bPatrol.Text -ne $txt) { $bPatrol.Text = $txt; Set-BtnKind $bPatrol $(if ($on) { 'primary' } else { 'default' }) }
+}
+$bPatrol.Add_Click({
+    if (Test-PatrolOn) { if ([Windows.Forms.MessageBox]::Show($f, $L.patrolStopAsk, $L.patrol, 'YesNo') -eq 'Yes') { Set-Pref PatrolStop 1 } }
+    elseif ([Windows.Forms.MessageBox]::Show($f, ($L.patrolAsk -f $patrolRoot), $L.patrol, 'YesNo', 'Warning') -eq 'Yes') {
+        Start-Process powershell.exe -WindowStyle Minimized -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'panel.ps1')`" -Patrol"
+        Set-Pref PatrolNow '…' }
+    Update-PatrolBtn })
+# sağ tık: son briefing'i ya da devriye klasörünü aç (sabah raporu bir kez açılıp kapanınca bulunması zordu)
+$patrolMenu = New-Object Windows.Forms.ContextMenuStrip -Property @{ ShowImageMargin = $false; Font = $fMenu }
+$pmLast = $patrolMenu.Items.Add($L.pLast); $pmLast.Add_Click({ if ($pmLast.Tag) { Start-Process $pmLast.Tag } })
+$patrolMenu.Items.Add($L.pFolder).Add_Click({ $null = New-Item -ItemType Directory -Force $patrolRoot; Start-Process explorer.exe $patrolRoot })
+$patrolMenu.Add_Opening({ $pmLast.Tag = (Get-ChildItem -Path "$patrolRoot\*\SABAH-BRIEFING.md" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1).FullName; $pmLast.Enabled = [bool]$pmLast.Tag })
+$bPatrol.ContextMenuStrip = $patrolMenu
+$patrolTimer = New-Object Windows.Forms.Timer -Property @{ Interval = 2000 }; $patrolTimer.Add_Tick({ Update-PatrolBtn }); $patrolTimer.Start(); Update-PatrolBtn
 $bAdd.Add_Click({ $p = Pick-Folder $L.pickAdd $projRoot; if ($p) { Try-Do { Set-Shortcut $p '' $curTab } } })
 $bNew.Add_Click({
     $n = Read-Text ($L.newAsk -f $projRoot) $L.new ''
