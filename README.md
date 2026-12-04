@@ -98,8 +98,8 @@ Click **⚙** in the top-right corner.
 **Patrol** (bottom right) runs Claude on every project one by one while you sleep, then opens a morning briefing.
 
 - Each project is first backed up as-is (`onceki`), and Claude works in a fresh copy (`calisma`) under `%USERPROFILE%\Claunchpad-Devriye\<date>\`. Permission prompts are skipped there.
-- A second Claude run compares the copy with the backup. Only if it writes `VERDICT: OK` are its new and changed files copied into the project. Nothing in the project is ever deleted. Junctions/symlinks and install folders (`node_modules`, `.venv`…) in the project are never touched.
-- Claude in the patrol cannot delete or move files, nor write outside its copy: a hook blocks those tool calls even with permissions skipped. A project is skipped if there is not enough disk space for its backup.
+- A second Claude run compares the copy with the backup. Only if it writes `VERDICT: OK` are its new and changed files copied into the project; a file you edited during the patrol is never overwritten by an older copy. Nothing in the project is ever permanently deleted: Claude can only list stale files in `DEVRIYE-SIL.txt`, the check run reviews the list, and the panel moves a file to `Claunchpad-Devriye\_silinenler` (kept 30 days) only if it is a small (≤ 20 MB) non-media file outside `.git`, with no junction on its path, unchanged since the backup; at most 20 files / 100 MB per project. Set the registry value `PatrolDelete` to `0` to turn this off. Junctions/symlinks and install folders (`node_modules`, `.venv`…) in the project are never touched.
+- Claude in the patrol cannot delete or move files, nor write outside its copy: a hook blocks those tool calls even with permissions skipped. A project is skipped if there is not enough disk space for its backup. When a project is done, the processes Claude left running from its copy (dev servers, test browsers) are stopped and its temp folder is cleared.
 - Only the last 2 patrol records of each project are kept. Once a copy is applied, it is removed (it now equals the project); the backup and the report stay.
 - Priority per project (click the colored dot on its row): *Focus / High / Medium / Low / Skip* sets the model and the time budget. When every account hits its usage limit, the patrol waits for the reset time.
 - Right-click the Patrol button to open the last briefing or the patrol folder. The patrol also runs headless: `panel.ps1 -Patrol`. When it finishes on its own the computer goes to sleep (not when you stop it).
@@ -150,7 +150,7 @@ Delete the Claunchpad folder, the `Claunchpad` desktop shortcut, any `Claude - *
 - Projeler masaüstünde `Claude - <ad>` kısayolu olarak durur, logolarıyla birlikte. Panel kapalıyken de çalışırlar.
 - Klasörü pencereye sürükleyerek ekle. Klasör yer değiştirirse panel onu bulur ve Claude geçmişini de taşır.
 - **⚙ Ayarlar**: dil (Türkçe/English), çift tıkın ne yapacağı, projeler klasörü.
-- **Devriye**: gece bütün projelerde sırayla gözetimsiz Claude çalıştırır. Önce yedek alınır, Claude kopyada çalışır. İkinci bir kontrol `VERDICT: OK` derse yeni ve değişen dosyalar projeye işlenir; projede hiçbir dosya silinmez. Her projenin son 2 devriye kaydı saklanır. Bitince bilgisayar uyku moduna geçer. Sabah briefing açılır; düğmeye sağ tıklayınca son briefing tekrar açılır.
+- **Devriye**: gece bütün projelerde sırayla gözetimsiz Claude çalıştırır. Önce yedek alınır, Claude kopyada çalışır. İkinci bir kontrol `VERDICT: OK` derse yeni ve değişen dosyalar projeye işlenir; projede hiçbir dosya kalıcı silinmez (devriyenin gereksiz bulduğu küçük dosyalar sıkı kontrolden geçerse 30 gün saklanan `_silinenler` arşivine taşınır; `PatrolDelete=0` kapatır). Her projenin son 2 devriye kaydı saklanır. Bitince bilgisayar uyku moduna geçer. Sabah briefing açılır; düğmeye sağ tıklayınca son briefing tekrar açılır.
 - Kurulum gerektiren hiçbir şey yok: Windows'taki PowerShell 5.1 yeterli.
 
 **Kurulum**

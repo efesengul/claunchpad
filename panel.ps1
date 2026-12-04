@@ -10,7 +10,7 @@ param([switch]$NoUI, [switch]$Install, [switch]$Settings, [switch]$Tray, [switch
 
 # kanca her araç çağrısında çalışır: WinForms yüklenmeden, hızlıca karar verip çıkar. exit 2 = engelle (stderr Claude'a gider)
 # shortcut: komut metninde kalıp arar; python/node betiğine gömülü silmeyi yakalamayabilir. Asıl güvence geri yazmanın hiç silmemesi
-$guardRx = '(?i)(^|[\s;&|(''"`])(rm|rmdir|rd|del|erase|unlink|shred|mv|move)(\.exe)?(\s|$)|Remove-Item|Move-Item|Clear-Content|Clear-RecycleBin|\.Delete(File|Directory)?\s*\(|shutil\.(rmtree|move)|os\.(remove|unlink|rmdir|removedirs|rename|replace)\b|\brimraf\b|fs\.(rm|unlink|rmdir|rename)(Sync)?\b|/(MIR|PURGE|MOV|MOVE)\b|git\s+(clean|rm|reset\s+--hard)\b|Format-Volume|\bformat\s+[a-z]:'
+$guardRx = '(?i)(^|[\s;&|(''"`])(rm|rmdir|rd|del|erase|unlink|shred|mv|move)(\.exe)?(\s|$)|Remove-Item|Move-Item|Clear-Content|Clear-RecycleBin|(?-i:[.:]Delete(File|Directory)?)\s*\(|shutil\.(rmtree|move)|os\.(remove|unlink|rmdir|removedirs|rename|replace)\b|\brimraf\b|fs\.(rm|unlink|rmdir|rename)(Sync)?\b|/(MIR|PURGE|MOV|MOVE)\b|git\s+(clean|rm|reset\s+--hard)\b|Format-Volume|\bformat\s+[a-z]:'
 if ($Guard) {
     [Console]::InputEncoding = [Text.Encoding]::UTF8
     $j = [Console]::In.ReadToEnd() | ConvertFrom-Json; $in = $j.tool_input
@@ -92,11 +92,15 @@ $L = @{
     p_m = 'ÖNCELİK: ORTA. Hazır işleri ve gerekli iyileştirmeleri yap. Proje yalnızca bir plan/md dosyasından ibaretse ona göre projeyi ayağa kaldır (iskelet + ilk çalışan sürüm).'
     p_l = 'ÖNCELİK: DÜŞÜK. Yalnızca durumu çıkar, test/build çalıştırıp kontrol et ve planı güncelle; büyük değişiklik, yeniden düzenleme ya da yeni özellik yapma.'
     pEmpty = 'Boş proje, dokunulmadı'; pNoSpace = 'Yedek için diskte yer yok (proje {0} GB, boş {1} GB); dokunulmadı';pWait = 'Tüm hesapların limiti doldu; {0} saatine kadar bekleniyor, sonra devam edilecek'
-    pRules = "Kopyada node_modules, .venv gibi kurulum klasörleri ve junction (bağlantı) klasörleri bilerek yok: gerekirse lock dosyasından kur (npm ci vb.), junction'ların içeriğini orijinal projeden yalnızca oku; bunları sorun olarak yazma. Claude belleğine (memory) yazma; belleğe eklenmesi gerekenleri raporda 'Belleğe önerilenler' başlığı altında yaz. Proje git deposu değilse git init yapma; raporda git'e alınmasını öner."
+    pRules = "Kopyada node_modules, .venv gibi kurulum klasörleri ve junction (bağlantı) klasörleri bilerek yok: gerekirse lock dosyasından kur (npm ci vb.), junction'ların içeriğini orijinal projeden yalnızca oku; bunları sorun olarak yazma. Claude belleğine (memory) yazma; belleğe eklenmesi gerekenleri raporda 'Belleğe önerilenler' başlığı altında yaz. Proje git deposu değilse git init yapma; raporda git'e alınmasını öner. Windows'ta Python ile dosya yazarken ikili mod ya da newline='' kullan, satır sonlarını (LF/CRLF) koru. Ters eğik çizgi içeren betikleri heredoc yerine Write aracıyla yaz. Uzun süren sunucu/testleri en uzun zaman aşımıyla başlat."
+    pDelRule = "Yalnızca kesin gereksiz ve eskimiş dosyaları (eski ekran görüntüsü, test artığı, log, geçici dosya) silmek istiyorsan silme; DEVRIYE-SIL.txt dosyasına satır başına 'göreli/yol | neden' yaz (proje köküne göre). Yalnızca dosya (klasör değil), en fazla 20 MB, medya/arşiv değil, en fazla 20 dosya. Panel her satırı kontrol eder ve dosyayı silmez, devriye arşivine taşır. Bu devriyede senin oluşturduğun geçici dosyaları da buraya yazarsan projeye hiç alınmaz. Emin değilsen yazma, rapora öneri olarak koy."
+    pDelVerify = " DEVRIYE-SIL.txt varsa her satırı tek tek incele: dosya gerçekten gereksiz mi, eskimiş mi, başka bir yerden kullanılıyor mu (grep), kullanıcının emeği ya da tek kopyası olabilir mi? En küçük şüphede o satırı dosyadan çıkar."
+    delHead = 'Silinenler (devriye arşivine taşındı, {0} gün saklanır: {1})'; delNew = 'devriyenin kendi dosyası, projeye alınmadı'
+    delWhy = 'geçersiz yol|dosya yok ya da klasör|yolda bağlantı (junction)|20 MB üstü|medya/arşiv dosyası|devriye başındaki yedekle aynı değil|sınır doldu (20 dosya / 100 MB)|taşınamadı|silme kapalı (PatrolDelete=0)'
     pExtra = "Projenin klasör dışındaki parçaları da bu klasörün {0} alt klasörüne kopyalandı ({1}). Onlarda da çalışabilirsin; kontrol onaylarsa asıllarına işlenir."
     lExtra = 'Devriye ek klasörleri  (proje dışındaki parçalar, satır başına bir yol)'
     pSelf = 'BU CLAUNCHPAD''İN KENDİSİ. Devriyelerde biriken hata ve eksik listesini oku ({0}) ve Claunchpad V3 için hem devriye modunu hem paneli geliştir; CLAUDE.md kurallarına uy.'
-    patrolAsk = "Devriye başlasın mı?`n`nHer proje için önce birebir yedek alınır, Claude yeni bir çalışma kopyasında soru sormadan çalışır (izin istemeden). İkinci bir kontrol onaylarsa değişiklikler projeye işlenir; onaylamazsa proje hiç değişmez.`n`nKlasör: {0}`nProjelerdeki hiçbir dosya silinmez. Bilgisayar bitene kadar uyumaz, bitince uyku moduna geçer."
+    patrolAsk = "Devriye başlasın mı?`n`nHer proje için önce birebir yedek alınır, Claude yeni bir çalışma kopyasında soru sormadan çalışır (izin istemeden). İkinci bir kontrol onaylarsa değişiklikler projeye işlenir; onaylamazsa proje hiç değişmez.`n`nKlasör: {0}`nProjelerdeki hiçbir dosya kalıcı silinmez: devriyenin gereksiz bulduğu küçük dosyalar kontrolden geçerse 30 gün saklanan devriye arşivine taşınır. Bilgisayar bitene kadar uyumaz, bitince uyku moduna geçer."
     pDone = 'Projeye işlendi (eski hali: {0})'; pHeld = 'İşlenmedi, inceleme bekliyor: {0}'; pFail = 'Hata: {0}'; pBrief = 'Sabah briefing'; pNotApplied = 'projeye işlenmedi, proje değişmedi; çalışma kopyası: {0}'; pLast = 'Son sabah briefing''ini aç'; pFolder = 'Devriye klasörünü aç'
     pPrev = 'Bu projenin önceki devriyeleri (yeniden eskiye; durum ve rapor yolu): {0}. Önceki devriye işlenmediyse ya da hata ile bittiyse onun yaptıkları projede yoktur: gerekirse o klasörün calisma kopyasından okuyup buraya al.'; pNoPrev = 'Bu proje için önceki devriye raporu yok; bağlamı proje dosyalarından ve önceki konuşmalardan çıkar.'
     pApply = 'Kontrol onaylarsa bu klasör projeye kendiliğinden işlenir (DEVRIYE-RAPOR.md ve DEVRIYE-SORUNLAR.md hariç); "orijinale kopyalanacaklar" listesi gerekmez. Yalnızca yeni ve değişen dosyalar işlenir; silme ve taşıma projeye hiç yansımaz. Geçici dosyalar için TEMP kullan; TEMP bu devriyenin klasörüne yönlendirildi.'
@@ -142,11 +146,15 @@ $L = @{
     p_m = 'PRIORITY: MEDIUM. Do the ready work and needed improvements. If the project is only a plan/md file, stand the project up from it (skeleton + first working version).'
     p_l = 'PRIORITY: LOW. Only work out the status, run tests/build to check, and update the plan; no big changes, restructuring or new features.'
     pEmpty = 'Empty project, left untouched'; pNoSpace = 'Not enough disk space for the backup (project {0} GB, free {1} GB); left untouched';pWait = 'Every account hit its limit; waiting until {0}, then continuing'
-    pRules = "Install folders such as node_modules and .venv and junction folders are deliberately missing from the copy: install from the lock file if needed (npm ci etc.) and read junction contents from the original project only; do not report these as problems. Do not write to Claude's memory; put anything that belongs there in the report under 'Suggested for memory'. If the project is not a git repository, do not run git init; suggest it in the report."
+    pRules = "Install folders such as node_modules and .venv and junction folders are deliberately missing from the copy: install from the lock file if needed (npm ci etc.) and read junction contents from the original project only; do not report these as problems. Do not write to Claude's memory; put anything that belongs there in the report under 'Suggested for memory'. If the project is not a git repository, do not run git init; suggest it in the report. When writing files from Python on Windows use binary mode or newline='' and keep the line endings (LF/CRLF). Write scripts containing backslashes with the Write tool, not a heredoc. Start long-running servers/tests with the longest timeout."
+    pDelRule = "If you want to remove files that are clearly useless and stale (old screenshots, test leftovers, logs, temp files), do not delete them; list them in DEVRIYE-SIL.txt, one 'relative/path | reason' per line (relative to the project root). Files only (no folders), at most 20 MB, no media/archives, at most 20 files. The panel checks every line and does not delete the file but moves it to the patrol archive. Temp files you created in this patrol that you list there never reach the project. If unsure, leave it out and suggest it in the report."
+    pDelVerify = " If DEVRIYE-SIL.txt exists, review every line: is the file really useless and stale, is it used anywhere (grep), could it be the user's work or only copy? At the slightest doubt remove that line from the file."
+    delHead = 'Removed (moved to the patrol archive, kept {0} days: {1})'; delNew = 'patrol''s own file, never applied to the project'
+    delWhy = 'invalid path|missing or a folder|link (junction) on the path|over 20 MB|media/archive file|differs from the backup taken at patrol start|limit reached (20 files / 100 MB)|could not be moved|removal off (PatrolDelete=0)'
     pExtra = "The project's parts outside its folder were copied into the {0} subfolder of this folder ({1}). You may work on them too; if the check approves, they are applied to the originals."
     lExtra = 'Patrol extra folders  (outside parts, one path per line)'
     pSelf = 'THIS IS CLAUNCHPAD ITSELF. Read the list of errors and gaps collected by patrols ({0}) and improve both patrol mode and the panel for Claunchpad V3; follow CLAUDE.md.'
-    patrolAsk = "Start the patrol?`n`nEvery project is first backed up as-is, then Claude works in a new working copy without asking questions (permissions skipped). Changes are applied to the project only if a second check approves them; otherwise the project stays untouched.`n`nFolder: {0}`nNo file in your projects is ever deleted. The computer stays awake until it finishes, then goes to sleep."
+    patrolAsk = "Start the patrol?`n`nEvery project is first backed up as-is, then Claude works in a new working copy without asking questions (permissions skipped). Changes are applied to the project only if a second check approves them; otherwise the project stays untouched.`n`nFolder: {0}`nNo file in your projects is ever permanently deleted: small files the patrol finds useless are, if they pass the checks, moved to the patrol archive and kept 30 days. The computer stays awake until it finishes, then goes to sleep."
     pDone = 'Applied to the project (previous version: {0})'; pHeld = 'Not applied, waiting for review: {0}'; pFail = 'Error: {0}'; pBrief = 'Morning briefing'; pNotApplied = 'not applied, project unchanged; working copy: {0}'; pLast = 'Open the last morning briefing'; pFolder = 'Open the patrol folder'
     pPrev = 'Earlier patrols of this project (newest first; status and report path): {0}. If an earlier patrol was not applied or ended with an error, its work is not in the project: if needed, read it from that folder''s calisma copy and bring it here.'; pNoPrev = 'There is no earlier patrol report for this project; work out the context from the project files and past conversations.'
     pApply = 'If the check approves, this folder is applied to the project automatically (except DEVRIYE-RAPOR.md and DEVRIYE-SORUNLAR.md); no "files to copy to the original" list is needed. Only new and changed files are applied; deletes and moves never reach the project. Use TEMP for temporary files; TEMP points into this patrol''s folder.'
@@ -574,7 +582,7 @@ function Set-PanelLnk([string]$path, [string]$extra) {
 # durum kayıt defterinde: PatrolPid (çalışıyor), PatrolNow (şu anki proje), PatrolStop (panelden durdur isteği)
 $patrolRoot = Join-Path $HOME 'Claunchpad-Devriye'
 $patrolSkip = 'node_modules', '.venv', 'venv', '__pycache__'   # yeniden kurulabilir; projedekiler hiç dokunulmadan kalır
-$patrolOut  = 'DEVRIYE-RAPOR.md', 'DEVRIYE-SORUNLAR.md'          # devriye klasöründe kalır, projeye işlenmez
+$patrolOut  = 'DEVRIYE-RAPOR.md', 'DEVRIYE-SORUNLAR.md', 'DEVRIYE-SIL.txt'   # devriye klasöründe kalır, projeye işlenmez
 $limitRx    = 'usage limit|limit reached|hit your .{0,20}limit|rate.?limit|out of (extra )?usage'   # ör. "You've hit your 5-hour limit"
 $extraDir   = '_devriye-ek'   # projenin klasör dışındaki parçaları (Extra:<ad>) kopyada bu alt klasörde
 function Get-Extras([string]$name, [string]$dir) {
@@ -615,11 +623,57 @@ function Get-Protected([string]$src, [string]$dst) {
 }
 # çalışma kopyasındaki yeni/değişen dosyaları projeye yazar; ASLA silmez (/MIR /PURGE yasak: kullanıcı kararı, 01.12).
 # atlanan klasörler, junction'lar ve devriye dosyaları hedefte olduğu gibi kalır
-function Sync-Tree([string]$from, [string]$to, [string[]]$exclude) {
+function Sync-Tree([string]$from, [string]$to, [string[]]$exclude, [string[]]$xf = @()) {
     $prot = Get-Protected $from $to
-    $null = robocopy $from $to /E /XJ /R:1 /W:1 /NJH /NJS /NFL /NDL /NP /XD @patrolSkip @exclude @prot /XF @patrolOut
+    # /XO: devriye sürerken kullanıcının projede değiştirdiği (kopyadakinden yeni) dosya eski kopyayla ezilmesin
+    $null = robocopy $from $to /E /XO /XJ /R:1 /W:1 /NJH /NJS /NFL /NDL /NP /XD @patrolSkip @exclude @prot /XF @patrolOut @xf
     $LASTEXITCODE
 }
+# ---- kısıtlı silme (kullanıcı kararı 04.12) ----
+# Claude yine hiçbir şey silemez (kanca); yalnızca DEVRIYE-SIL.txt'e "yol | neden" yazar, kontrol adımı listeyi eler.
+# panel her satırı Test-Deletable ile denetler ve dosyayı SİLMEZ, $patrolTrash'e TAŞIR ($patrolTrashDays gün kalır).
+# kayıt defterinde PatrolDelete=0 taşımayı tamamen kapatır
+$patrolTrash = Join-Path $patrolRoot '_silinenler'; $patrolTrashDays = 30
+$delMaxFile = 20MB; $delMaxCount = 20; $delMaxSum = 100MB
+# 30.11'de kaybolan ham çekimler gibi: medya ve arşivler hiçbir koşulda taşınmaz
+$delMedia = '.mp4', '.mov', '.mkv', '.avi', '.m4v', '.webm', '.mts', '.wav', '.mp3', '.flac', '.aif', '.aiff', '.m4a', '.raw', '.cr2', '.cr3', '.nef', '.arw', '.dng', '.heic', '.psd', '.psb', '.ai', '.prproj', '.aep', '.drp', '.blend', '.zip', '.7z', '.rar'
+function Test-RelPath([string]$rel) { $rel -and -not [IO.Path]::IsPathRooted($rel) -and $rel -notmatch '(^|\\)\.\.?(\\|$)|[*?<>|":]|(^|\\)\.git(\\|$)' }
+function Read-DelList([string]$work) {
+    $f = Join-Path $work 'DEVRIYE-SIL.txt'; if (-not (Test-Path -LiteralPath $f)) { return }
+    foreach ($l in [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8)) {
+        $rel, $why = $l -split '\|', 2; $rel = ($rel.Trim().Trim('`', '"', "'") -replace '/', '\') -replace '^\.\\', ''
+        if ($rel -and -not $rel.StartsWith('#')) { [pscustomobject]@{ Rel = $rel; Why = [string]$why.Trim() } } }
+}
+# -1 = taşınabilir, yoksa $L.delWhy'daki neden sırası
+function Test-Deletable([string]$dir, [string]$bak, [string]$rel) {
+    $dir = $dir.TrimEnd('\')
+    if (-not (Test-RelPath $rel)) { return 0 }
+    $full = [IO.Path]::GetFullPath((Join-Path $dir $rel))
+    if (-not $full.StartsWith("$dir\", 'OrdinalIgnoreCase')) { return 0 }
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { return 1 }
+    for ($p = $full; $p.Length -gt $dir.Length; $p = Split-Path $p) { if ((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { return 2 } }
+    $fi = Get-Item -LiteralPath $full -Force
+    if ($fi.Length -gt $delMaxFile) { return 3 }
+    if ($delMedia -contains $fi.Extension.ToLower()) { return 4 }
+    # yalnızca devriye başında yedeklenen ve o andan beri hiç değişmemiş dosya: incelenen neyse taşınan o
+    $b = Join-Path $bak $rel
+    if (-not (Test-Path -LiteralPath $b -PathType Leaf) -or (Get-FileHash -LiteralPath $b).Hash -ne (Get-FileHash -LiteralPath $full).Hash) { return 5 }
+    -1
+}
+# rapora satırlar döner; taşınan dosya $dest\<göreli yol>'a gider
+function Invoke-PatrolDeletes($list, [string]$dir, [string]$bak, [string]$dest) {
+    $why = $L.delWhy -split '\|'; $n = 0; $sum = 0; $off = [string](Get-Pref PatrolDelete) -eq '0'
+    foreach ($e in $list) {
+        $r = $(if ($off) { 8 } else { Test-Deletable $dir $bak $e.Rel })
+        if ($r -lt 0) { $src = Join-Path $dir $e.Rel; $len = (Get-Item -LiteralPath $src -Force).Length
+            if ($n -ge $delMaxCount -or $sum + $len -gt $delMaxSum) { $r = 6 }
+            else { try { $t = Join-Path $dest $e.Rel; $null = New-Item -ItemType Directory -Force (Split-Path $t); [IO.File]::Move($src, $t); $n++; $sum += $len } catch { $r = 7 } } }
+        if ($r -lt 0) { "- ✓ ``$($e.Rel)`` · $($e.Why)" } else { "- ✗ ``$($e.Rel)`` · $($why[$r])" }
+    }
+}
+function Remove-OldTrash { if (Test-Path -LiteralPath $patrolTrash) {
+    Get-ChildItem -LiteralPath $patrolTrash -Directory | Where-Object { $_.Name -match '^(\d{4}-\d\d-\d\d)_\d{4}$' -and [datetime]$Matches[1] -lt (Get-Date).AddDays(-$patrolTrashDays) } |
+        ForEach-Object { cmd /c rmdir /s /q "$($_.FullName)" } } }
 # son VERDICT satırı tek başına OK olmalı (raporda alıntılanan "OK ya da REJECT" geçmez)
 function Test-Verdict([string]$report) { $m = [regex]::Matches($report, '(?m)^\W*VERDICT:(.*)$'); $m.Count -gt 0 -and $m[$m.Count - 1].Groups[1].Value.Trim() -match '^OK\W*$' }
 function Test-PatrolOn { $id = Get-Pref PatrolPid; [bool]($id -and (Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object ProcessName -eq 'powershell')) }
@@ -628,7 +682,9 @@ function Invoke-PatrolClaude([string]$dir, [string]$prompt, [int]$acc, [string]$
     $in = "$log.prompt.txt"; [IO.File]::WriteAllText($in, $prompt, (New-Object Text.UTF8Encoding $false))
     $old = $env:CLAUDE_CONFIG_DIR; $env:CLAUDE_CONFIG_DIR = $(if ($acc) { Get-AccDir $acc } else { $null })
     # geçici dosyalar devriye klasöründe kalsın (testler %TEMP%'e yazıp klasör dışına taşıyordu)
-    $oldTmp = $env:TEMP, $env:TMP; $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force (Join-Path (Split-Path $log) 'tmp')).FullName
+    # TMPDIR: Git Bash mktemp TEMP'i değil bunu dinler. Playwright tarayıcısı gece gece yeniden inmesin diye kalıcı önbellekte
+    $oldTmp = $env:TEMP, $env:TMP, $env:TMPDIR, $env:PLAYWRIGHT_BROWSERS_PATH; $env:TEMP = $env:TMP = $env:TMPDIR = (New-Item -ItemType Directory -Force (Join-Path (Split-Path $log) 'tmp')).FullName
+    $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $patrolRoot '_onbellek\ms-playwright'
     $env:CLAUNCHPAD_GUARD_ROOT = $dir   # kanca yazma sınırını buradan alır (claude'un cd'sinden değil)
     $ln = Get-Launch $name; $set = @()
     foreach ($kv in $ln.Env -split '\r?\n') { if ($kv -match '^\s*([A-Za-z_]\w*)\s*=(.*)$') { $set += $Matches[1]; Set-Item "env:$($Matches[1])" $Matches[2].Trim() } }
@@ -645,7 +701,7 @@ function Invoke-PatrolClaude([string]$dir, [string]$prompt, [int]$acc, [string]$
             if ($why) { & taskkill.exe /T /F /PID $pr.Id *> $null; return $why }
         }
         if ($pr.ExitCode) { return "exit $($pr.ExitCode): $((Get-Content -LiteralPath "$log.err.txt", $log -Tail 3 -Encoding UTF8 -ErrorAction SilentlyContinue) -join ' ')" }
-    } finally { $env:CLAUDE_CONFIG_DIR = $old; $env:TEMP, $env:TMP = $oldTmp; Remove-Item env:CLAUNCHPAD_GUARD_ROOT -ErrorAction SilentlyContinue; foreach ($n in $set) { Remove-Item "env:$n" -ErrorAction SilentlyContinue } }
+    } finally { $env:CLAUDE_CONFIG_DIR = $old; $env:TEMP, $env:TMP, $env:TMPDIR, $env:PLAYWRIGHT_BROWSERS_PATH = $oldTmp; Remove-Item env:CLAUNCHPAD_GUARD_ROOT -ErrorAction SilentlyContinue; foreach ($n in $set) { Remove-Item "env:$n" -ErrorAction SilentlyContinue } }
 }
 # limit dolunca o hesabı bu devriye boyunca bırakıp sıradaki hesapla aynı adımı tekrarlar.
 # yalnızca çalışma kopyasının geçmişi diğer hesaba kopyalanır: projenin kısayolu, hesabı ve geçmişi değişmez
@@ -707,6 +763,7 @@ function Start-Patrol {
     $script:guardSet = Join-Path $run 'guard.json'
     $hook = 'powershell -NoProfile -ExecutionPolicy Bypass -File "{0}" -Guard' -f ((Join-Path $PSScriptRoot 'panel.ps1') -replace '\\', '/')
     [IO.File]::WriteAllText($guardSet, (@{ hooks = @{ PreToolUse = @(@{ matcher = 'Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit'; hooks = @(@{ type = 'command'; command = $hook }) }) } } | ConvertTo-Json -Depth 6), $utf8)
+    Remove-OldTrash
     Set-Pref PatrolPid $PID; Remove-Pref PatrolStop; $script:spent = @{}; $script:accNoted = @{}; $script:allSpent = $false
     # sıra: önce yüksek öncelik; aynı öncelikte PatrolFirst listesindekiler (satır başına proje adı) listedeki sırayla
     $first = [Collections.Generic.List[string]]@([string](Get-Pref PatrolFirst) -split '\r?\n' | Where-Object { $_ })
@@ -725,7 +782,7 @@ function Start-Patrol {
             Set-Pref PatrolNow "$($it.Name) ($i/$($items.Count))"
             $safe = $it.Name -replace '[\\/:*?"<>|]', ''; $bak = Join-Path $run "$safe\onceki"; $work = Join-Path $run "$safe\calisma"; $log = Join-Path $run "$safe\claude"
             Write-Host "[$(Get-Date -Format HH:mm)] $($it.Name)" -ForegroundColor Cyan
-            $report = $issues = $who = ''
+            $report = $issues = $who = $delNote = ''
             $status = try {
                 if (-not (Get-ChildItem -LiteralPath $it.Dir -Force | Where-Object Name -ne '.git' | Select-Object -First 1)) { $L.pEmpty } else {
                 Remove-OldPatrols $safe $run   # yer kontrolünden önce: eski kopyaların yeri yeni yedeğe kalsın
@@ -740,31 +797,43 @@ function Start-Patrol {
                 Copy-Tree $bak $work
                 $pr = Get-Prio $it.Name
                 $prev = @(Get-PrevPatrols $it.Name $safe $run)
-                $prompt = ($L.pPrompt -f $it.Dir, $patrolRoot, $safe) + ' ' + $L["p_$pr"] + ' ' + $L.pRules + ' ' + $L.pApply + ' ' +
+                $prompt = ($L.pPrompt -f $it.Dir, $patrolRoot, $safe) + ' ' + $L["p_$pr"] + ' ' + $L.pRules + ' ' + $L.pDelRule + ' ' + $L.pApply + ' ' +
                     $(if ($prev) { $L.pPrev -f ($prev -join '; ') } else { $L.pNoPrev }) +
                     $(if ($extras) { ' ' + ($L.pExtra -f $extraDir, (($extras | ForEach-Object { "$($_.Sub) = $($_.Src)" }) -join '; ')) }) +
                     $(if ($it.Self) { ' ' + ($L.pSelf -f (Join-Path $patrolRoot 'SORUNLAR.md')) })
                 $model = $(if ($it.Self) { 'opus' } else { $patrolModel[$pr] })
                 $script:usedAcc = -1; $err = Invoke-PatrolStep $it $work $prompt "$log-1.txt" $patrolTime[$pr] $model
                 $who = $model + $(if ($usedAcc -ge 0) { " · $(Get-AccLabel $usedAcc)" })
-                if (-not $err) { $err = Invoke-PatrolStep $it $work ($L.pVerify -f $it.Dir, $bak) "$log-2.txt" 60 'sonnet' }
+                if (-not $err) { $err = Invoke-PatrolStep $it $work (($L.pVerify -f $it.Dir, $bak) + $L.pDelVerify) "$log-2.txt" 60 'sonnet' }
                 $report = [string](Get-Content -LiteralPath (Join-Path $work 'DEVRIYE-RAPOR.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
                 $issues = [string](Get-Content -LiteralPath (Join-Path $work 'DEVRIYE-SORUNLAR.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
                 if ($err) { $L.pFail -f "$err · $($L.pNotApplied -f $work)" }
                 elseif (Test-Verdict $report) {
-                    $rc = Sync-Tree $work $it.Dir @((Join-Path $work $extraDir))
+                    # silme listesindeki, devriyenin bu gece yeni yarattığı dosyalar projeye hiç kopyalanmaz
+                    $del = @(Read-DelList $work)
+                    $newOnly = @($del | Where-Object { (Test-RelPath $_.Rel) -and $_.Rel -notlike "$extraDir\*" -and (Test-Path -LiteralPath (Join-Path $work $_.Rel) -PathType Leaf) -and -not (Test-Path -LiteralPath (Join-Path $bak $_.Rel)) })
+                    $rc = Sync-Tree $work $it.Dir @((Join-Path $work $extraDir)) @($newOnly | ForEach-Object { Join-Path $work $_.Rel })
                     foreach ($x in $extras) { $rc = [Math]::Max($rc, (Sync-Tree (Join-Path $work $x.Sub) $x.Src @())) }
                     if ($rc -ge 8) { $L.pFail -f "robocopy ($rc), $bak" } else {
+                        $dest = Join-Path $patrolTrash "$(Split-Path $run -Leaf)\$safe"
+                        $dl = @(@($newOnly | ForEach-Object { "- ✓ ``$($_.Rel)`` · $($L.delNew)" }) + @(Invoke-PatrolDeletes @($del | Where-Object { $newOnly -notcontains $_ }) $it.Dir $bak $dest))
+                        if ($dl) { $delNote = "`r`n### $($L.delHead -f $patrolTrashDays, $dest)`r`n$($dl -join "`r`n")`r`n" }
                         # işlendi: calisma artık projenin aynısı, ikinci kopya tutulmaz; raporlar proje klasörüne alınır (yedek onceki'de kalır)
                         foreach ($o in $patrolOut) { $s = Join-Path $work $o; if (Test-Path -LiteralPath $s) { Copy-Item -LiteralPath $s (Join-Path $run $safe) } }
                         cmd /c rmdir /s /q "$work"
                         $L.pDone -f $bak }
                 } else { $L.pHeld -f $work } }
             } catch { $L.pFail -f $_.Exception.Message }
+            # Claude'un arka planda bıraktığı sunucu/tarayıcılar (04.12: astro, workerd, chrome saatlerce açık kaldı) bu projenin klasöründen çalışıyorsa kapatılır
+            $mine = "$run\$safe\"
+            Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { "$($_.CommandLine) $($_.ExecutablePath)".IndexOf($mine, [StringComparison]::OrdinalIgnoreCase) -ge 0 } |
+                ForEach-Object { & taskkill.exe /T /F /PID $_.ProcessId *> $null }
+            # devriyenin kendi geçici klasörü (testler, indirilenler): projeyle ilgisi yok, gece gece GB'larca birikiyordu
+            $tmp = Join-Path $run "$safe\tmp"; if (Test-Path -LiteralPath $tmp) { cmd /c rmdir /s /q "$tmp" 2>$null }
             Write-Host "  $status  ($who)"
             if ($issues -match '\S') { Add-Issue $it.Name $issues }
             if ($status -like "$($L.pFail -f '')*") { Add-Issue $it.Name $status }
-            [IO.File]::AppendAllText($brief, "`r`n---`r`n## $($it.Name)`r`n**$status**  ·  $who`r`n`r`n$report`r`n" + $(if ($issues -match '\S') { "`r`n### $($L.pIssues)`r`n$issues`r`n" }), $utf8)
+            [IO.File]::AppendAllText($brief, "`r`n---`r`n## $($it.Name)`r`n**$status**  ·  $who`r`n`r`n$report`r`n$delNote" + $(if ($issues -match '\S') { "`r`n### $($L.pIssues)`r`n$issues`r`n" }), $utf8)
         }
         if ($i -lt $items.Count -or (Get-Pref PatrolStop)) { [IO.File]::AppendAllText($brief, "`r`n---`r`n**$(if ($allSpent) { $L.pAllSpent } else { $L.pStopped })**`r`n", $utf8) }
     } finally { $userStop = [bool](Get-Pref PatrolStop); $null = [N]::SetThreadExecutionState(2147483648); Remove-Pref PatrolPid; Remove-Pref PatrolNow; Remove-Pref PatrolStop }
