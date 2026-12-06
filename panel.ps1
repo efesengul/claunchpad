@@ -1042,7 +1042,7 @@ public static class ClViewer {
 '@
 
 $viewerHtml = @'
-<!DOCTYPE html><html lang="__LANG__"><head><meta charset="utf-8"><title>__TITLE__</title>
+<!DOCTYPE html><html lang="__LANG__"><head><meta charset="utf-8"><title>__TITLE__</title><link rel="icon" href="__ICON__">
 <style>
 :root{--bg:#1b1b1a;--side:#232322;--line:#323230;--fg:#eceae4;--mut:#9d9b94;--acc:#d97757;--sel:#33302c}
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px "Segoe UI",system-ui,sans-serif}
@@ -1207,12 +1207,24 @@ function Open-Viewer([string]$open, [string]$proj) {
     $si = New-Object Diagnostics.ProcessStartInfo 'powershell.exe', $a -Property @{ UseShellExecute = $false; CreateNoWindow = $true }
     [void][Diagnostics.Process]::Start($si)
 }
+# pencere/görev çubuğu simgesi sayfanın favicon'u: Claude simgesi + köşede ▶ (panelden ayırt edilsin); claude.exe yoksa SVG
+function Get-ViewerIcon {
+    if ($claudeIco) {
+        $b = Get-IconBitmap $claudeIco 64; $g = [Drawing.Graphics]::FromImage($b); $g.SmoothingMode = 'AntiAlias'
+        $g.FillEllipse((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(255, 27, 27, 26))), 34, 34, 30, 30)
+        $g.FillEllipse((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(255, 217, 119, 87))), 37, 37, 24, 24)
+        $g.FillPolygon([Drawing.Brushes]::White, [Drawing.PointF[]]@((New-Object Drawing.PointF 45, 43), (New-Object Drawing.PointF 45, 55), (New-Object Drawing.PointF 55, 49))); $g.Dispose()
+        $ms = New-Object IO.MemoryStream; $b.Save($ms, [Drawing.Imaging.ImageFormat]::Png); $b.Dispose()
+        return 'data:image/png;base64,' + [Convert]::ToBase64String($ms.ToArray())
+    }
+    'data:image/svg+xml,' + [uri]::EscapeDataString('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#d97757"/><path d="M24 18v28l22-14z" fill="#fff"/></svg>')
+}
 function Start-ViewerHost([string]$open, [string]$proj) {
     if (-not ('ClViewer' -as [type])) { Add-Type -TypeDefinition $viewerCs }
     $tl = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0; $tl.Start(); $port = $tl.LocalEndpoint.Port; $tl.Stop()
     $txt = @{}; foreach ($k in 'all', 'img', 'vid', 'aud', 'allProj', 'reveal', 'empty', 'pick', 'lost', 'desk', 'dl', 'sent', 'newB', 'play', 'zin', 'zout', 'fit', 'open', 'search', 'noMatch') { $txt[$k] = $L["v_$k"] }; $txt.home = $HOME
     [ClViewer]::Token = [guid]::NewGuid().ToString('N')
-    [ClViewer]::Page = $viewerHtml.Replace('__TEXT__', ($txt | ConvertTo-Json -Compress)).Replace('__TITLE__', $L.viewTitle).Replace('__LANG__', $lang)
+    [ClViewer]::Page = $viewerHtml.Replace('__TEXT__', ($txt | ConvertTo-Json -Compress)).Replace('__TITLE__', $L.viewTitle).Replace('__LANG__', $lang).Replace('__ICON__', (Get-ViewerIcon))
     [ClViewer]::SetRoots([string[]](Get-ViewerRoots)); foreach ($x in @($open -split '\|')) { [ClViewer]::Send($x, $proj) }; [ClViewer]::Start($port)
     Set-Pref ViewPort $port; Set-Pref ViewToken ([ClViewer]::Token); [N]::CloseAll($L.viewTitle)
     for ($i = 0; $i -lt 20 -and [N]::FindViewer($L.viewTitle) -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }   # eskiler kapanmadan yenisi aranmasın

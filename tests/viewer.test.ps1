@@ -70,6 +70,7 @@ New-Item -ItemType Directory "$t\proj\.git", "$t\proj\out\kapaklar" | Out-Null
 Check 'kanca: yalnız dosya adı, yeni dosya bulunur' (@(Get-MediaMentions '`kapak-b.png` hazır' "$t\proj") -contains "$t\proj\out\kapaklar\kapak-b.png")
 (Get-Item "$t\proj\out\kapaklar\kapak-b.png").LastWriteTime = (Get-Date).AddDays(-2)
 Check 'kanca: yalnız dosya adı, eski dosya açılmaz' (@(Get-MediaMentions '`kapak-b.png` duruyor' "$t\proj").Count -eq 0)
+Check 'oynatıcı: sekme/pencere simgesi (favicon) sayfada' ((Get-ViewerIcon) -match '^data:image/(png;base64|svg\+xml),' -and $viewerHtml -match 'rel="icon" href="__ICON__"')
 Check 'kanca: ev klasörüne çıkılmaz' (@(Get-MediaMentions '`x/y.png`' $HOME).Count -eq 0)
 Remove-Item -LiteralPath $t -Recurse -Force
 if ($fail) { Write-Host "$fail test başarısız" -ForegroundColor Red; exit 1 } else { Write-Host 'hepsi geçti' }

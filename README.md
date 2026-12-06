@@ -47,7 +47,7 @@ If you use Claude Code on Windows, you probably start every session the same way
 
 ## What's new in 2.3
 
-2.3.1 only fixes the self-tests so they also pass when the folder is extracted under `%TEMP%`.
+2.3.1: the viewer window has its own icon (Claude + ▶) in the title bar and taskbar, and the self-tests also pass when the folder is extracted under `%TEMP%`.
 
 - **Patrol never deletes.** The limited "move stale files to an archive" option is gone. Claude can only suggest removals in the report; you decide.
 - **Stronger patrol guard.** Push, publish and deploy commands, creating junctions/symlinks, and shell access to the original project folder are now blocked too. If the guard itself fails, the tool call is blocked (fail-closed).
