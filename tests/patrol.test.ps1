@@ -67,6 +67,7 @@ Check 'kanca: git push engellenir' ((Test-Guard 'Bash' @{ command = 'git add . &
 Check 'kanca: npm publish engellenir' ((Test-Guard 'Bash' @{ command = 'npm publish --access public' }) -eq 2)
 Check 'kanca: deploy engellenir' ((Test-Guard 'Bash' @{ command = 'npx wrangler deploy' }) -eq 2)
 Check 'kanca: vercel engellenir, vercel dev geçer' ((Test-Guard 'Bash' @{ command = 'npx vercel --prod' }) -eq 2 -and (Test-Guard 'Bash' @{ command = 'npx vercel dev' }) -eq 0)
+Check 'kanca: vercel.json okumak geçer' ((Test-Guard 'Bash' @{ command = 'cat vercel.json && npx vercel' }) -eq 2 -and (Test-Guard 'Bash' @{ command = 'cat vercel.json' }) -eq 0)
 Check 'kanca: git commit geçer' ((Test-Guard 'Bash' @{ command = 'git commit -m "fix"' }) -eq 0)
 Check 'kanca: mklink engellenir' ((Test-Guard 'Bash' @{ command = "cmd /c mklink /J x $t\proj" }) -eq 2)
 Check 'kanca: New-Item Junction engellenir' ((Test-Guard 'PowerShell' @{ command = 'New-Item -ItemType Junction -Path x -Target y' }) -eq 2)

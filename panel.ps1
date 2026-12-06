@@ -90,7 +90,7 @@ if ($ViewHook) {
 # shortcut: komut metninde kalıp arar; python/node betiğine gömülü silmeyi yakalamayabilir. Asıl güvence geri yazmanın hiç silmemesi
 $guardRx = '(?i)(^|[\s;&|(''"`])(rm|rmdir|rd|del|erase|unlink|shred|mv|move)(\.exe)?(\s|$)|Remove-Item|Move-Item|Clear-Content|Clear-RecycleBin|(?-i:[.:]Delete(File|Directory)?)\s*\(|shutil\.(rmtree|move)|os\.(remove|unlink|rmdir|removedirs|rename|replace)\b|\brimraf\b|fs\.(rm|unlink|rmdir|rename)(Sync)?\b|/(MIR|PURGE|MOV|MOVE)\b|git\s+(clean|rm|reset\s+--hard)\b|Format-Volume|\bformat\s+[a-z]:'
 # dışarıya giden / geri alınamayan işler (push, yayın, deploy): istemde de yasak, burada kesin engel
-$outRx = '(?i)\bgit\s+push\b|\b(npm|pnpm|yarn|bun)\s+publish\b|\bgh\s+(pr\s+(create|merge)|release\s+create|repo\s+create)\b|\bvercel\b(?!\s+(dev|env|link|pull|whoami|build|--version))|\b(netlify|firebase|wrangler|flyctl|fly|railway|surge|gcloud|heroku)\b[^\r\n|;&]*\b(deploy|publish|--prod)\b|\beas\s+submit\b|\bdocker\s+push\b|\btwine\s+upload\b|\bcargo\s+publish\b'
+$outRx = '(?i)\bgit\s+push\b|\b(npm|pnpm|yarn|bun)\s+publish\b|\bgh\s+(pr\s+(create|merge)|release\s+create|repo\s+create)\b|(?<![\w./\\-])vercel(?=\s+(--prod|deploy|--yes|-y)\b|\s*($|[;&|]))|\b(netlify|firebase|wrangler|flyctl|fly|railway|surge|gcloud|heroku)\b[^\r\n|;&]*\b(deploy|publish|--prod)\b|\beas\s+submit\b|\bdocker\s+push\b|\btwine\s+upload\b|\bcargo\s+publish\b'
 # bağlantı: kopyadaki bir junction/symlink, Write aracının yazdığı yolu klasör dışına (ör. projeye) taşır
 $linkRx = '(?i)\bmklink\b|-ItemType\s+["'']?(Junction|SymbolicLink|HardLink)|\bln\s+-\w*s|\b(os|fs)\.(symlink|link)(Sync)?\b|\bcreateSymbolicLink'
 # komutta yolu geçen yer: C:\a\b, C:/a/b, /c/a/b ve ~/ aynı biçime

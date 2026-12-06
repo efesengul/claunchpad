@@ -1,4 +1,4 @@
-﻿<p align="center">
+<p align="center">
   <img src="docs/main-en.png" width="720" alt="Claunchpad: projects in tabs, each one click away from a Claude Code terminal">
 </p>
 
@@ -10,11 +10,16 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/efesengul/claunchpad/releases/latest"><b>⬇ Download the latest version (V2.3)</b></a>
+</p>
+
+<p align="center">
   <a href="#install">Install</a> ·
   <a href="#user-guide">User guide</a> ·
   <a href="#patrol-mode-overnight-unattended">Patrol</a> ·
   <a href="#viewer">Viewer</a> ·
   <a href="#faq">FAQ</a> ·
+  <a href="#older-versions">Older versions</a> ·
   <a href="#türkçe">Türkçe</a>
 </p>
 
@@ -51,7 +56,7 @@ If you use Claude Code on Windows, you probably start every session the same way
 ## Install
 
 1. Install [Claude Code](https://claude.com/claude-code) and make sure the `claude` command works in a terminal.
-2. Download this repository: **Code → Download ZIP**, then extract it. Or:
+2. Download the latest version from **[Releases](https://github.com/efesengul/claunchpad/releases/latest)** (`Claunchpad-v2.3.zip`) and extract it. Or:
    ```powershell
    git clone https://github.com/efesengul/claunchpad.git
    ```
@@ -163,10 +168,24 @@ Delete the Claunchpad folder, the `Claunchpad` desktop shortcut, the `Claude - *
 
 **Kurulum**
 1. [Claude Code](https://claude.com/claude-code)'u kur (`claude` komutu çalışmalı).
-2. Bu repoyu indir (**Code → Download ZIP**) ve klasörü kalıcı bir yere koy.
+2. Son sürümü **[Releases](https://github.com/efesengul/claunchpad/releases/latest)** sayfasından indir (`Claunchpad-v2.3.zip`), çıkar ve klasörü kalıcı bir yere koy. Eski sürümler aşağıda.
 3. `install.cmd`'ye çift tıkla. Masaüstüne **Claunchpad** gelir.
 
 Dil, Windows diline göre otomatik seçilir; ⚙ Ayarlar'dan değiştirilebilir.
+
+## Older versions
+
+Every earlier version stays downloadable. / Eski sürümlerin hepsi indirilebilir kalır.
+
+| Version | What it is | Download |
+|---|---|---|
+| V2.2 | Patrol cleanup, orphan processes, temp leaks | [Claunchpad-v2.2.zip](https://github.com/efesengul/claunchpad/releases/download/v2.2/Claunchpad-v2.2.zip) |
+| V2.1 | Patrol mode (overnight, unattended) | [Claunchpad-v2.1.zip](https://github.com/efesengul/claunchpad/releases/download/v2.1/Claunchpad-v2.1.zip) |
+| V2.0 | New UI: sidebar, search, pins, tray, hotkey | [Claunchpad-v2.0.zip](https://github.com/efesengul/claunchpad/releases/download/v2.0/Claunchpad-v2.0.zip) |
+| V1.2 (minimal) | Simple list, tabs, a Claude account per tab | [Claunchpad-v1.2.zip](https://github.com/efesengul/claunchpad/releases/download/v1.2/Claunchpad-v1.2.zip) |
+| V1.0 (minimal) | The first, vanilla one-click launcher | [Claunchpad-v1.0.zip](https://github.com/efesengul/claunchpad/releases/download/v1.0/Claunchpad-v1.0.zip) |
+
+All releases: [github.com/efesengul/claunchpad/releases](https://github.com/efesengul/claunchpad/releases)
 
 ## License
 
