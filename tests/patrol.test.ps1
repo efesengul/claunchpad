@@ -46,6 +46,8 @@ Check 'temizlik: junction hedefi duruyor' (Test-Path "$t\target\sub\a.txt")
 
 # devriye kancası: exit 2 = engellendi
 $panel = Join-Path $PSScriptRoot '..\panel.ps1'
+# kanca TEMP'e yazmaya izin verir (devriyede TEMP devriye klasörüne yönlendirilir): test klasörü TEMP altındaysa sonuç yanılmasın
+$tempBefore = $env:TEMP; $env:TEMP = (New-Item -ItemType Directory -Force "$t\temp").FullName
 function Test-Guard($tool, $inp) {
     $ErrorActionPreference = 'Continue'   # PS 5.1: Stop iken kancanın stderr mesajı testi düşürür
     @{ tool_name = $tool; tool_input = $inp; cwd = "$t\work" } | ConvertTo-Json -Compress | powershell -NoProfile -ExecutionPolicy Bypass -File $panel -Guard 2>$null
@@ -84,6 +86,7 @@ $env:TEMP = $oldTemp
 Remove-Item env:CLAUNCHPAD_GUARD_DENY
 $ErrorActionPreference = 'Continue'; 'bozuk json{' | powershell -NoProfile -ExecutionPolicy Bypass -File $panel -Guard 2>$null; $rcBad = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
 Check 'kanca: bozuk girdide engeller (fail-closed)' ($rcBad -eq 2)
+$env:TEMP = $tempBefore
 Check 'silme özelliği tamamen kaldırıldı' (-not (Select-String -LiteralPath $panel -Pattern 'DEVRIYE-SIL|Test-Deletable|_silinenler' -Quiet))
 
 Clear-Tmp

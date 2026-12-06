@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/efesengul/claunchpad/releases/latest"><b>⬇ Download the latest version (V2.3)</b></a>
+  <a href="https://github.com/efesengul/claunchpad/releases/latest"><b>⬇ Download the latest version (V2.3.1)</b></a>
 </p>
 
 <p align="center">
@@ -47,6 +47,8 @@ If you use Claude Code on Windows, you probably start every session the same way
 
 ## What's new in 2.3
 
+2.3.1 only fixes the self-tests so they also pass when the folder is extracted under `%TEMP%`.
+
 - **Patrol never deletes.** The limited "move stale files to an archive" option is gone. Claude can only suggest removals in the report; you decide.
 - **Stronger patrol guard.** Push, publish and deploy commands, creating junctions/symlinks, and shell access to the original project folder are now blocked too. If the guard itself fails, the tool call is blocked (fail-closed).
 - **Viewer finds more files.** It now also opens files Claude names relative to the project root, by file name only (if changed in the last 2 hours), or as Git Bash paths (`/c/Users/...`). Tested against real transcripts: missed files dropped from 66 to 15.
@@ -56,7 +58,7 @@ If you use Claude Code on Windows, you probably start every session the same way
 ## Install
 
 1. Install [Claude Code](https://claude.com/claude-code) and make sure the `claude` command works in a terminal.
-2. Download the latest version from **[Releases](https://github.com/efesengul/claunchpad/releases/latest)** (`Claunchpad-v2.3.zip`) and extract it. Or:
+2. Download the latest version from **[Releases](https://github.com/efesengul/claunchpad/releases/latest)** (`Claunchpad-v2.3.1.zip`) and extract it. Or:
    ```powershell
    git clone https://github.com/efesengul/claunchpad.git
    ```
@@ -168,7 +170,7 @@ Delete the Claunchpad folder, the `Claunchpad` desktop shortcut, the `Claude - *
 
 **Kurulum**
 1. [Claude Code](https://claude.com/claude-code)'u kur (`claude` komutu çalışmalı).
-2. Son sürümü **[Releases](https://github.com/efesengul/claunchpad/releases/latest)** sayfasından indir (`Claunchpad-v2.3.zip`), çıkar ve klasörü kalıcı bir yere koy. Eski sürümler aşağıda.
+2. Son sürümü **[Releases](https://github.com/efesengul/claunchpad/releases/latest)** sayfasından indir (`Claunchpad-v2.3.1.zip`), çıkar ve klasörü kalıcı bir yere koy. Eski sürümler aşağıda.
 3. `install.cmd`'ye çift tıkla. Masaüstüne **Claunchpad** gelir.
 
 Dil, Windows diline göre otomatik seçilir; ⚙ Ayarlar'dan değiştirilebilir.
@@ -179,6 +181,7 @@ Every earlier version stays downloadable. / Eski sürümlerin hepsi indirilebili
 
 | Version | What it is | Download |
 |---|---|---|
+| V2.3 | Patrol never deletes, stronger guard, smarter viewer | [Claunchpad-v2.3.zip](https://github.com/efesengul/claunchpad/releases/download/v2.3/Claunchpad-v2.3.zip) |
 | V2.2 | Patrol cleanup, orphan processes, temp leaks | [Claunchpad-v2.2.zip](https://github.com/efesengul/claunchpad/releases/download/v2.2/Claunchpad-v2.2.zip) |
 | V2.1 | Patrol mode (overnight, unattended) | [Claunchpad-v2.1.zip](https://github.com/efesengul/claunchpad/releases/download/v2.1/Claunchpad-v2.1.zip) |
 | V2.0 | New UI: sidebar, search, pins, tray, hotkey | [Claunchpad-v2.0.zip](https://github.com/efesengul/claunchpad/releases/download/v2.0/Claunchpad-v2.0.zip) |
