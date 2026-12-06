@@ -6,22 +6,118 @@
 # panel.ps1 -Tray -> pencere açılmadan tepside başlar (Windows ile başlat)
 # panel.ps1 -Patrol -> devriye modu: tüm projelerde gözetimsiz claude çalıştırır, sabah raporu yazar
 # panel.ps1 -Guard -> devriyedeki Claude'un PreToolUse kancası: silmeyi ve çalışma klasörü dışına yazmayı engeller
-param([switch]$NoUI, [switch]$Install, [switch]$Settings, [switch]$Tray, [switch]$Patrol, [switch]$Guard)
+# panel.ps1 -View [-Open <dosya>] [-Proj <proje>] -> oynatıcı: projelerde üretilen görsel/video/PDF'ler tek pencerede
+# panel.ps1 -ViewHook -> Claude'un Stop kancası: cevapta adı geçen görsel/video/PDF'leri oynatıcıda açar
+param([switch]$NoUI, [switch]$Install, [switch]$Settings, [switch]$Tray, [switch]$Patrol, [switch]$Guard, [switch]$View, [switch]$ViewHost, [switch]$ViewHook, [string]$Open, [string]$Proj, [string]$Transcript, [string]$Cwd)
+
+# Claude'un son cevabında (son kullanıcı mesajından beri) geçen ve var olan medya dosyaları, geçiş sırasıyla
+$mediaRx = 'png|jpe?g|gif|webp|bmp|svg|avif|mp4|webm|mov|m4v|mkv|ogv|mp3|wav|m4a|ogg|flac|aac|pdf'
+function Get-MediaMentions([string]$text, [string]$cwd) {
+    $rx = '(?i)`([^`\r\n]+?\.(?:M))`|"([^"\r\n]+?\.(?:M))"|\]\(([^)\r\n]+?\.(?:M))\)|(?<![\w/\\.:~-])((?:[A-Za-z]:)?[\w./\\~-]*\w\.(?:M))(?!\w|\.\w)'.Replace('M', $mediaRx)
+    $seen = @{}; $recent = $null
+    foreach ($m in [regex]::Matches($text, $rx)) {
+        # Git Bash (/c/Users/..) ve WSL (/mnt/c/..) yazımı Windows yoluna
+        $s = ($m.Groups[1..4] | Where-Object Success | Select-Object -First 1).Value -replace '^file:/+', '' -replace '^~(?=[\\/])', $HOME -replace '^/(?:mnt/)?([A-Za-z])(?=/)', '$1:'
+        $f = $null
+        try {
+            if ($s -match '^[A-Za-z]:|^\\\\') { $f = [IO.Path]::GetFullPath($s); if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { $f = $null } }
+            else {
+                # Claude alt klasördeyken çoğu zaman proje köküne göre yazar: cwd ve (klasörlü yolda) en çok 3 üst klasör, ev klasörüne çıkmadan
+                $s = $s.TrimStart('/', '\'); $d = $cwd
+                for ($k = 0; $k -le $(if ($s -match '[\\/]') { 3 } else { 0 }) -and $d -and $d -ne $HOME; $k++) {
+                    $c = [IO.Path]::GetFullPath((Join-Path $d $s)); if (Test-Path -LiteralPath $c -PathType Leaf) { $f = $c; break }; $d = Split-Path $d }
+            }
+        } catch { continue }
+        # yalnız dosya adı ("kapak.png hazır"): projede son $recentMin dakikada değişmiş aynı adlı dosya; eski dosyaların sayıldığı listeler açılmasın
+        if (-not $f) { if ($null -eq $recent) { $recent = Get-RecentMedia $cwd }; $f = $recent[(Split-Path $s -Leaf)] }
+        if ($f -and -not $seen[$f]) { $seen[$f] = 1; $f }
+    }
+}
+$recentMin = 120
+function Get-RecentMedia([string]$cwd) {
+    $out = @{}; $root = $cwd
+    $d = $cwd; for ($k = 0; $d -and $k -lt 4; $k++) { if (Test-Path -LiteralPath (Join-Path $d '.git')) { $root = $d; break }; $d = Split-Path $d }
+    if (-not $root -or $root -eq $HOME -or $root.Length -le 3) { return $out }   # ev klasörü ya da sürücü kökü taranmaz
+    $since = (Get-Date).AddMinutes(-$recentMin); $ext = "^\.(?:$mediaRx)$"; $stack = [Collections.Stack]::new(); $stack.Push(@($root, 0)); $n = 0
+    while ($stack.Count -and $n++ -lt 3000) { $dir, $dep = $stack.Pop()
+        try {
+            foreach ($fi in ([IO.DirectoryInfo]$dir).EnumerateFiles()) { if ($fi.LastWriteTime -gt $since -and $fi.Extension -match $ext) {
+                $o = $out[$fi.Name]; if (-not $o -or (Get-Item -LiteralPath $o).LastWriteTime -lt $fi.LastWriteTime) { $out[$fi.Name] = $fi.FullName } } }
+            if ($dep -lt 6) { foreach ($sd in ([IO.DirectoryInfo]$dir).EnumerateDirectories()) {
+                if ($sd.Name -notmatch '^(\.|\$|node_modules$|__pycache__$|venv$|site-packages$)' -and -not ($sd.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $stack.Push(@($sd.FullName, ($dep + 1))) } } }
+        } catch {}
+    }
+    $out
+}
+function Get-LastReply([string]$tp) {
+    # dökümün yalnızca sonu okunur: uzun oturumlarda dosya çok büyür
+    $fs = [IO.File]::Open($tp, 'Open', 'Read', 'ReadWrite'); $n = [int][Math]::Min($fs.Length, 2MB); [void]$fs.Seek(-$n, 'End')
+    $b = New-Object byte[] $n; [void]$fs.Read($b, 0, $n); $fs.Close()
+    $lines = [Text.Encoding]::UTF8.GetString($b) -split "`n"; $out = @()
+    for ($i = $lines.Count - 1; $i -ge 0; $i--) { $ln = $lines[$i]
+        if ($ln -match '"type":"user"' -and $ln -notmatch '"tool_result"') { break }   # kullanıcının mesajı: tur başı
+        if ($ln -match '"type":"assistant"' -and $ln -match '"type":"text"') {
+            try { $out = @(@((ConvertFrom-Json $ln).message.content) | Where-Object type -eq 'text' | ForEach-Object text) + $out } catch {} } }
+    $out -join "`n"
+}
+# Stop kancası her cevapta çalışır: medya yoksa WinForms yüklenmeden çıkar. Devriyede (gece, gözetimsiz) pencere açılmaz
+if ($ViewHook) {
+    if ($env:CLAUNCHPAD_GUARD_ROOT) { exit 0 }
+    if (-not $Transcript) {
+        # kanca anında son cevap henüz dökümde değil (last_assistant_message de eski olabiliyor): Claude'u bekletmeden
+        # ayrı bir süreç turun kapanmasını (stop_hook_summary satırı) bekleyip dökümü okur
+        try { [Console]::InputEncoding = [Text.Encoding]::UTF8; $j = [Console]::In.ReadToEnd() | ConvertFrom-Json
+            $a = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -ViewHook -Transcript `"$($j.transcript_path)`" -Cwd `"$($j.cwd)`""
+            $si = New-Object Diagnostics.ProcessStartInfo 'powershell.exe', $a -Property @{ UseShellExecute = $false; CreateNoWindow = $true }
+            [void][Diagnostics.Process]::Start($si) } catch {}
+        exit 0
+    }
+    $hookFiles = @(); $why = ''
+    try {
+        for ($i = 0; $i -lt 40; $i++) {   # en çok 20 sn
+            $tail = (Get-Content -LiteralPath $Transcript -Tail 30 -Encoding UTF8) -join "`n"
+            $u = $tail.LastIndexOf('"type":"user"'); if ($tail.LastIndexOf('stop_hook_summary') -gt $u) { break }
+            Start-Sleep -Milliseconds 500 }
+        $reply = Get-LastReply $Transcript; $why = "bekleme $($i * 0.5) sn, "
+        $hookFiles = @(Get-MediaMentions $reply $Cwd)
+    } catch { $why += "hata: $_ " }
+    # son çalışmanın kısa kaydı (sorun ararken): %TEMP%\claunchpad-viewhook.log
+    try { [IO.File]::WriteAllText((Join-Path $env:TEMP 'claunchpad-viewhook.log'), "$(Get-Date -Format s) $why$($reply.Length) karakter -> $($hookFiles -join ' | ')") } catch {}
+    if (-not $hookFiles.Count) { exit 0 }
+}
 
 # kanca her araç çağrısında çalışır: WinForms yüklenmeden, hızlıca karar verip çıkar. exit 2 = engelle (stderr Claude'a gider)
 # shortcut: komut metninde kalıp arar; python/node betiğine gömülü silmeyi yakalamayabilir. Asıl güvence geri yazmanın hiç silmemesi
 $guardRx = '(?i)(^|[\s;&|(''"`])(rm|rmdir|rd|del|erase|unlink|shred|mv|move)(\.exe)?(\s|$)|Remove-Item|Move-Item|Clear-Content|Clear-RecycleBin|(?-i:[.:]Delete(File|Directory)?)\s*\(|shutil\.(rmtree|move)|os\.(remove|unlink|rmdir|removedirs|rename|replace)\b|\brimraf\b|fs\.(rm|unlink|rmdir|rename)(Sync)?\b|/(MIR|PURGE|MOV|MOVE)\b|git\s+(clean|rm|reset\s+--hard)\b|Format-Volume|\bformat\s+[a-z]:'
+# dışarıya giden / geri alınamayan işler (push, yayın, deploy): istemde de yasak, burada kesin engel
+$outRx = '(?i)\bgit\s+push\b|\b(npm|pnpm|yarn|bun)\s+publish\b|\bgh\s+(pr\s+(create|merge)|release\s+create|repo\s+create)\b|\bvercel\b(?!\s+(dev|env|link|pull|whoami|build|--version))|\b(netlify|firebase|wrangler|flyctl|fly|railway|surge|gcloud|heroku)\b[^\r\n|;&]*\b(deploy|publish|--prod)\b|\beas\s+submit\b|\bdocker\s+push\b|\btwine\s+upload\b|\bcargo\s+publish\b'
+# bağlantı: kopyadaki bir junction/symlink, Write aracının yazdığı yolu klasör dışına (ör. projeye) taşır
+$linkRx = '(?i)\bmklink\b|-ItemType\s+["'']?(Junction|SymbolicLink|HardLink)|\bln\s+-\w*s|\b(os|fs)\.(symlink|link)(Sync)?\b|\bcreateSymbolicLink'
+# komutta yolu geçen yer: C:\a\b, C:/a/b, /c/a/b ve ~/ aynı biçime
+function ConvertTo-GuardPath([string]$s) { ($s -replace '\\', '/' -replace '(?i)(^|[\s"''=(])/(?:mnt/)?([a-z])/', '$1$2:/' -replace '(^|[\s"''=(])~/', "`$1$($HOME -replace '\\', '/')/").ToLower() }
 if ($Guard) {
+  # hata olursa (bozuk girdi, beklenmeyen durum) izin verme: exit 2 dışındaki çıkışlar araç çağrısını geçirir
+  try {
     [Console]::InputEncoding = [Text.Encoding]::UTF8
     $j = [Console]::In.ReadToEnd() | ConvertFrom-Json; $in = $j.tool_input
     $f = [string]$(if ($in.file_path) { $in.file_path } else { $in.notebook_path })
-    $why = $(if ($in.command -and $in.command -match $guardRx) { "DEVRIYE: silme/taşıma yasak ($($Matches[0].Trim())). Dosya silme, taşıma ya da yeniden adlandırma yapma; gerekiyorsa rapora öneri olarak yaz." }
+    $cmd = [string]$in.command
+    # orijinal proje (ve ek klasörleri) komut satırından okunmaz da yazılmaz da: okumak için Read/Grep/Glob araçları var
+    $deny = @($env:CLAUNCHPAD_GUARD_DENY -split '\|' | Where-Object { $_ } | Where-Object { (ConvertTo-GuardPath $cmd) -match ([regex]::Escape((ConvertTo-GuardPath $_).TrimEnd('/')) + '(/|[\s"''`;|&)]|$)') })
+    $why = $(if ($cmd -match $guardRx) { "DEVRIYE: silme/taşıma yasak ($($Matches[0].Trim())). Dosya silme, taşıma ya da yeniden adlandırma yapma; gereksiz dosyaları rapora 'Silinmesi önerilenler' başlığıyla yaz." }
+        elseif ($cmd -match $outRx) { "DEVRIYE: dışarıya giden işlem yasak ($($Matches[0].Trim())). Push, yayın ve deploy yapma; hazırla ve raporda belirt." }
+        elseif ($cmd -match $linkRx) { "DEVRIYE: bağlantı (junction/symlink) oluşturmak yasak ($($Matches[0].Trim()))." }
+        elseif ($deny) { "DEVRIYE: orijinal projeye ($($deny[0])) komutla erişmek yasak. Yalnızca kopyada çalış; orijinali okuman gerekirse Read/Grep/Glob araçlarını kullan." }
         elseif ($f) {
             $p = [IO.Path]::GetFullPath($(if ([IO.Path]::IsPathRooted($f)) { $f } else { Join-Path $j.cwd $f }))
             # kök başlangıçta sabitlenir: Claude başka klasöre cd edince (ör. projeye) j.cwd kayar ve orası yazılabilir olurdu
             $home0 = $(if ($env:CLAUNCHPAD_GUARD_ROOT) { $env:CLAUNCHPAD_GUARD_ROOT } else { [string]$j.cwd })
-            $ok = @($home0, $env:TEMP) | Where-Object { $_ -and "$p\".StartsWith("$($_.TrimEnd('\'))\", 'OrdinalIgnoreCase') }
+            $under = { param($x) $x -and "$p\".StartsWith("$($x.TrimEnd('\'))\", 'OrdinalIgnoreCase') }
+            $ok = @($home0, $env:TEMP) | Where-Object { & $under $_ }
+            # yasak klasör (orijinal proje) her durumda yazılamaz, TEMP altında olsa bile
+            if ($env:CLAUNCHPAD_GUARD_DENY -split '\|' | Where-Object { & $under $_ }) { $ok = $null }
             if (-not $ok) { "DEVRIYE: çalışma klasörü dışına yazma yasak ($p). Yalnızca $home0 içinde çalış." } })
+  } catch { $why = "DEVRIYE: güvenlik kancası bu çağrıyı denetleyemedi, engellendi ($($_.Exception.Message))." }
     if ($why) { [Console]::Error.WriteLine($why); exit 2 }
     exit 0
 }
@@ -34,7 +130,20 @@ public static class N {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern uint PrivateExtractIcons(string f, int i, int cx, int cy, IntPtr[] h, uint[] id, uint n, uint fl);
   [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
   [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);
-  [DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);}
+  [DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static void CloseAll(string t) { IntPtr h = IntPtr.Zero; for (int i = 0; i < 20; i++) { h = FindWindowEx(IntPtr.Zero, h, null, t); if (h == IntPtr.Zero) break; PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); } }
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r); public struct RECT { public int l, t, r, b; }
+  // Chrome aynı başlıkla görünmez 0x0 pencere de tutuyor; FindWindow onu bulabiliyor: görünür ve boyutlu olanı al
+  public static IntPtr FindViewer(string t) { IntPtr h = IntPtr.Zero; for (int i = 0; i < 50; i++) { h = FindWindowEx(IntPtr.Zero, h, null, t); if (h == IntPtr.Zero) break; RECT r; GetWindowRect(h, out r); if (IsWindowVisible(h) && (IsIconic(h) || r.r - r.l > 50)) return h; } return IntPtr.Zero; }
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on); [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId(); [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h); [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
+  // arka plandaki süreç odak alamaz (Windows odak kilidi, kullanıcı başka pencerede yazarken): en azından görünür olsun diye bir an "her zaman üstte" yapılır
+  public static void Front(IntPtr h) { if (IsIconic(h)) ShowWindow(h, 9); SetWindowPos(h, (IntPtr)(-1), 0, 0, 0, 0, 0x13); SetWindowPos(h, (IntPtr)(-2), 0, 0, 0, 0, 0x13); uint me = GetCurrentThreadId(), fg = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
+    if (fg != me) AttachThreadInput(me, fg, true); BringWindowToTop(h); SetForegroundWindow(h); if (fg != me) AttachThreadInput(me, fg, false); }}
 '@
 }
 
@@ -92,21 +201,21 @@ $L = @{
     p_m = 'ÖNCELİK: ORTA. Hazır işleri ve gerekli iyileştirmeleri yap. Proje yalnızca bir plan/md dosyasından ibaretse ona göre projeyi ayağa kaldır (iskelet + ilk çalışan sürüm).'
     p_l = 'ÖNCELİK: DÜŞÜK. Yalnızca durumu çıkar, test/build çalıştırıp kontrol et ve planı güncelle; büyük değişiklik, yeniden düzenleme ya da yeni özellik yapma.'
     pEmpty = 'Boş proje, dokunulmadı'; pNoSpace = 'Yedek için diskte yer yok (proje {0} GB, boş {1} GB); dokunulmadı';pWait = 'Tüm hesapların limiti doldu; {0} saatine kadar bekleniyor, sonra devam edilecek'
-    pRules = "Kopyada node_modules, .venv gibi kurulum klasörleri ve junction (bağlantı) klasörleri bilerek yok: gerekirse lock dosyasından kur (npm ci vb.), junction'ların içeriğini orijinal projeden yalnızca oku; bunları sorun olarak yazma. Claude belleğine (memory) yazma; belleğe eklenmesi gerekenleri raporda 'Belleğe önerilenler' başlığı altında yaz. Proje git deposu değilse git init yapma; raporda git'e alınmasını öner. Windows'ta Python ile dosya yazarken ikili mod ya da newline='' kullan, satır sonlarını (LF/CRLF) koru. Ters eğik çizgi içeren betikleri heredoc yerine Write aracıyla yaz. Uzun süren sunucu/testleri en uzun zaman aşımıyla başlat."
-    pDelRule = "Yalnızca kesin gereksiz ve eskimiş dosyaları (eski ekran görüntüsü, test artığı, log, geçici dosya) silmek istiyorsan silme; DEVRIYE-SIL.txt dosyasına satır başına 'göreli/yol | neden' yaz (proje köküne göre). Yalnızca dosya (klasör değil), en fazla 20 MB, medya/arşiv değil, en fazla 20 dosya. Panel her satırı kontrol eder ve dosyayı silmez, devriye arşivine taşır. Bu devriyede senin oluşturduğun geçici dosyaları da buraya yazarsan projeye hiç alınmaz. Emin değilsen yazma, rapora öneri olarak koy."
-    pDelVerify = " DEVRIYE-SIL.txt varsa her satırı tek tek incele: dosya gerçekten gereksiz mi, eskimiş mi, başka bir yerden kullanılıyor mu (grep), kullanıcının emeği ya da tek kopyası olabilir mi? En küçük şüphede o satırı dosyadan çıkar."
-    delHead = 'Silinenler (devriye arşivine taşındı, {0} gün saklanır: {1})'; delNew = 'devriyenin kendi dosyası, projeye alınmadı'
-    delWhy = 'geçersiz yol|dosya yok ya da klasör|yolda bağlantı (junction)|20 MB üstü|medya/arşiv dosyası|devriye başındaki yedekle aynı değil|sınır doldu (20 dosya / 100 MB)|taşınamadı|silme kapalı (PatrolDelete=0)'
+    pRules = "Kopyada node_modules, .venv gibi kurulum klasörleri ve junction (bağlantı) klasörleri bilerek yok: gerekirse lock dosyasından kur (npm ci vb.), junction'ların içeriğini orijinal projeden yalnızca Read/Grep/Glob araçlarıyla oku (komut satırından orijinal projeye erişim engelli); bunları sorun olarak yazma. Claude belleğine (memory) yazma; belleğe eklenmesi gerekenleri raporda 'Belleğe önerilenler' başlığı altında yaz. Proje git deposu değilse git init yapma; raporda git'e alınmasını öner. Windows'ta Python ile dosya yazarken ikili mod ya da newline='' kullan, satır sonlarını (LF/CRLF) koru. Ters eğik çizgi içeren betikleri heredoc yerine Write aracıyla yaz. Uzun süren sunucu/testleri en uzun zaman aşımıyla başlat."
     pExtra = "Projenin klasör dışındaki parçaları da bu klasörün {0} alt klasörüne kopyalandı ({1}). Onlarda da çalışabilirsin; kontrol onaylarsa asıllarına işlenir."
     lExtra = 'Devriye ek klasörleri  (proje dışındaki parçalar, satır başına bir yol)'
     pSelf = 'BU CLAUNCHPAD''İN KENDİSİ. Devriyelerde biriken hata ve eksik listesini oku ({0}) ve Claunchpad V3 için hem devriye modunu hem paneli geliştir; CLAUDE.md kurallarına uy.'
-    patrolAsk = "Devriye başlasın mı?`n`nHer proje için önce birebir yedek alınır, Claude yeni bir çalışma kopyasında soru sormadan çalışır (izin istemeden). İkinci bir kontrol onaylarsa değişiklikler projeye işlenir; onaylamazsa proje hiç değişmez.`n`nKlasör: {0}`nProjelerdeki hiçbir dosya kalıcı silinmez: devriyenin gereksiz bulduğu küçük dosyalar kontrolden geçerse 30 gün saklanan devriye arşivine taşınır. Bilgisayar bitene kadar uyumaz, bitince uyku moduna geçer."
+    patrolAsk = "Devriye başlasın mı?`n`nHer proje için önce birebir yedek alınır, Claude yeni bir çalışma kopyasında soru sormadan çalışır (izin istemeden). İkinci bir kontrol onaylarsa değişiklikler projeye işlenir; onaylamazsa proje hiç değişmez.`n`nKlasör: {0}`nProjelerinde hiçbir dosya silinmez ya da taşınmaz; devriye yalnızca yeni ve değişen dosyaları yazar. Push, yayın, deploy ve proje klasörüne komutla erişim engellidir. Bilgisayar bitene kadar uyumaz, bitince uyku moduna geçer."
     pDone = 'Projeye işlendi (eski hali: {0})'; pHeld = 'İşlenmedi, inceleme bekliyor: {0}'; pFail = 'Hata: {0}'; pBrief = 'Sabah briefing'; pNotApplied = 'projeye işlenmedi, proje değişmedi; çalışma kopyası: {0}'; pLast = 'Son sabah briefing''ini aç'; pFolder = 'Devriye klasörünü aç'
     pPrev = 'Bu projenin önceki devriyeleri (yeniden eskiye; durum ve rapor yolu): {0}. Önceki devriye işlenmediyse ya da hata ile bittiyse onun yaptıkları projede yoktur: gerekirse o klasörün calisma kopyasından okuyup buraya al.'; pNoPrev = 'Bu proje için önceki devriye raporu yok; bağlamı proje dosyalarından ve önceki konuşmalardan çıkar.'
     pApply = 'Kontrol onaylarsa bu klasör projeye kendiliğinden işlenir (DEVRIYE-RAPOR.md ve DEVRIYE-SORUNLAR.md hariç); "orijinale kopyalanacaklar" listesi gerekmez. Yalnızca yeni ve değişen dosyalar işlenir; silme ve taşıma projeye hiç yansımaz. Geçici dosyalar için TEMP kullan; TEMP bu devriyenin klasörüne yönlendirildi.'
-    pPrompt = "DEVRİYE MODU. Kullanıcı uyuyor: hiçbir soru sorma, onay bekleme, proaktif çalış. Bu klasör projenin devriye için alınmış kopyası; yalnızca bu klasörün içinde çalış, orijinal projeye ({0}) ve klasör dışındaki hiçbir şeye yazma. Sırayla: 1) En son nerede kalındığını, kullanıcının ne istediğini ve planda neler olduğunu çıkar (önceki konuşmalar, git log, README, CLAUDE.md, TODO/plan notları). 2) Dosya silme, taşıma ya da yeniden adlandırma yapma (projeye işlenmez, kopya oluşur); klasör düzeni için önerini rapora yaz. 3) Hazır bekleyen işleri yap: metni/içeriği hazır video, uygulanmayı bekleyen geri bildirim, gereken güncelleme ve build. Dışarıya giden ya da geri alınamayan işleri (push, deploy, mağazaya yükleme, e-posta, ödeme, paylaşım) YAPMA; hazırla ve raporda belirt. 4) Projeyi iyileştir: hataları düzelt, eksikleri tamamla, kaliteyi artır (davranışı bozmadan). 5) Gelecek adımları planla. Önceki devriyelerin raporları {1} altındaki tarihli klasörlerde ({2}\DEVRIYE-RAPOR.md; işlenmemişse {2}\calisma\DEVRIYE-RAPOR.md); yalnızca oku. Sonunda bu klasöre DEVRIYE-RAPOR.md yaz (Türkçe): bitenler, geliştirilenler, kullanıcının kararını bekleyenler, gelecek adımlar. Çalışırken karşılaştığın genel hataları ve eksikleri (kırık build, eksik araç/erişim, belirsiz istek, devriyenin kendisindeki aksaklıklar) DEVRIYE-SORUNLAR.md dosyasına madde madde yaz."
+    pPrompt = "DEVRİYE MODU. Kullanıcı uyuyor: hiçbir soru sorma, onay bekleme, proaktif çalış. Bu klasör projenin devriye için alınmış kopyası; yalnızca bu klasörün içinde çalış, orijinal projeye ({0}) ve klasör dışındaki hiçbir şeye yazma. Sırayla: 1) En son nerede kalındığını, kullanıcının ne istediğini ve planda neler olduğunu çıkar (önceki konuşmalar, git log, README, CLAUDE.md, TODO/plan notları). 2) Dosya silme, taşıma ya da yeniden adlandırma yapma (engellidir, projeye hiçbir silme yansımaz); gereksiz bulduğun dosyaları ve klasör düzeni önerini raporda 'Silinmesi önerilenler' başlığı altında yaz, kararı kullanıcı verir. 3) Hazır bekleyen işleri yap: metni/içeriği hazır video, uygulanmayı bekleyen geri bildirim, gereken güncelleme ve build. Dışarıya giden ya da geri alınamayan işleri (push, deploy, mağazaya yükleme, e-posta, ödeme, paylaşım) YAPMA; hazırla ve raporda belirt. 4) Projeyi iyileştir: hataları düzelt, eksikleri tamamla, kaliteyi artır (davranışı bozmadan). 5) Gelecek adımları planla. Önceki devriyelerin raporları {1} altındaki tarihli klasörlerde ({2}\DEVRIYE-RAPOR.md; işlenmemişse {2}\calisma\DEVRIYE-RAPOR.md); yalnızca oku. Sonunda bu klasöre DEVRIYE-RAPOR.md yaz (Türkçe): bitenler, geliştirilenler, kullanıcının kararını bekleyenler, gelecek adımlar. Çalışırken karşılaştığın genel hataları ve eksikleri (kırık build, eksik araç/erişim, belirsiz istek, devriyenin kendisindeki aksaklıklar) DEVRIYE-SORUNLAR.md dosyasına madde madde yaz."
     pVerify = "DEVRİYE KONTROLÜ. Bu klasör, {0} projesinin devriye sırasında değiştirilmiş kopyası; değişmemiş hali {1} klasöründe. İkisini karşılaştır (dosya listesi, git diff, önemli dosyalar). Veri kaybı, silinmiş ya da bozulmuş önemli dosya, çalışmayan kod/build, açığa çıkmış sır gibi bir sorun var mı bak; küçük sorunları bu klasörde düzelt. Soru sorma; bu klasör dışında hiçbir şeye yazma. Sonunda DEVRIYE-RAPOR.md dosyasının en altına kısa kontrol notunu ve tek başına şu satırlardan birini ekle: VERDICT: OK  ya da  VERDICT: REJECT - <neden>"
-    trayShow = 'Claunchpad''i göster'; quit = 'Çıkış'; logoTip = 'Logo değiştir (tıkla ya da görsel sürükle)'; dirty = 'kaydedilmemiş değişiklik var' }
+    trayShow = 'Claunchpad''i göster'; quit = 'Çıkış'; logoTip = 'Logo değiştir (tıkla ya da görsel sürükle)'; dirty = 'kaydedilmemiş değişiklik var'
+    viewer = 'Oynatıcı'; viewTitle = 'Claunchpad Oynatıcı'; mView = 'Oynatıcıda aç'; viewTip = 'Projelerde üretilen görsel, video ve PDF''ler tek yerde, en yenisi üstte'
+    v_all = 'Tümü'; v_img = 'Görsel'; v_vid = 'Video'; v_aud = 'Ses'; v_allProj = 'Tüm projeler'; v_reveal = 'Klasörde göster'; v_pick = 'Soldan bir dosya seç'; v_play = 'Oynat'
+    v_empty = 'Henüz bir şey yok. Claude projelerinde görsel, video ya da PDF ürettiğinde burada kendiliğinden belirir.'; v_lost = 'Oynatıcı kapandı. Panelden Oynatıcı düğmesiyle yeniden aç.'
+    v_desk = 'Masaüstü'; v_dl = 'İndirilenler'; v_sent = 'Gönderilen'; v_newB = 'YENİ'; v_zin = 'Yakınlaştır'; v_zout = 'Uzaklaştır'; v_fit = 'Sığdır'; v_open = 'Uygulamada aç'; v_search = 'Dosya adı ara'; v_noMatch = 'Bu süzgece uyan dosya yok.' }
   en = @{ projDir = 'projects'; noDir = 'Folder not found: {0}'; exists = 'A folder with the same name already exists: {0}'; already = 'Already exists: {0}'
     installed = 'Added "Claunchpad" to the desktop.'; noClaude = 'Warning: claude not found. Install Claude Code first: https://claude.com/claude-code'
     hint = 'Drag: reorder   ·   F2: rename   ·   Right-click: options'; add = 'Add folder'; root = 'Projects folder'; new = 'New project'
@@ -146,21 +255,21 @@ $L = @{
     p_m = 'PRIORITY: MEDIUM. Do the ready work and needed improvements. If the project is only a plan/md file, stand the project up from it (skeleton + first working version).'
     p_l = 'PRIORITY: LOW. Only work out the status, run tests/build to check, and update the plan; no big changes, restructuring or new features.'
     pEmpty = 'Empty project, left untouched'; pNoSpace = 'Not enough disk space for the backup (project {0} GB, free {1} GB); left untouched';pWait = 'Every account hit its limit; waiting until {0}, then continuing'
-    pRules = "Install folders such as node_modules and .venv and junction folders are deliberately missing from the copy: install from the lock file if needed (npm ci etc.) and read junction contents from the original project only; do not report these as problems. Do not write to Claude's memory; put anything that belongs there in the report under 'Suggested for memory'. If the project is not a git repository, do not run git init; suggest it in the report. When writing files from Python on Windows use binary mode or newline='' and keep the line endings (LF/CRLF). Write scripts containing backslashes with the Write tool, not a heredoc. Start long-running servers/tests with the longest timeout."
-    pDelRule = "If you want to remove files that are clearly useless and stale (old screenshots, test leftovers, logs, temp files), do not delete them; list them in DEVRIYE-SIL.txt, one 'relative/path | reason' per line (relative to the project root). Files only (no folders), at most 20 MB, no media/archives, at most 20 files. The panel checks every line and does not delete the file but moves it to the patrol archive. Temp files you created in this patrol that you list there never reach the project. If unsure, leave it out and suggest it in the report."
-    pDelVerify = " If DEVRIYE-SIL.txt exists, review every line: is the file really useless and stale, is it used anywhere (grep), could it be the user's work or only copy? At the slightest doubt remove that line from the file."
-    delHead = 'Removed (moved to the patrol archive, kept {0} days: {1})'; delNew = 'patrol''s own file, never applied to the project'
-    delWhy = 'invalid path|missing or a folder|link (junction) on the path|over 20 MB|media/archive file|differs from the backup taken at patrol start|limit reached (20 files / 100 MB)|could not be moved|removal off (PatrolDelete=0)'
+    pRules = "Install folders such as node_modules and .venv and junction folders are deliberately missing from the copy: install from the lock file if needed (npm ci etc.) and read junction contents from the original project only with the Read/Grep/Glob tools (shell commands cannot touch the original project); do not report these as problems. Do not write to Claude's memory; put anything that belongs there in the report under 'Suggested for memory'. If the project is not a git repository, do not run git init; suggest it in the report. When writing files from Python on Windows use binary mode or newline='' and keep the line endings (LF/CRLF). Write scripts containing backslashes with the Write tool, not a heredoc. Start long-running servers/tests with the longest timeout."
     pExtra = "The project's parts outside its folder were copied into the {0} subfolder of this folder ({1}). You may work on them too; if the check approves, they are applied to the originals."
     lExtra = 'Patrol extra folders  (outside parts, one path per line)'
     pSelf = 'THIS IS CLAUNCHPAD ITSELF. Read the list of errors and gaps collected by patrols ({0}) and improve both patrol mode and the panel for Claunchpad V3; follow CLAUDE.md.'
-    patrolAsk = "Start the patrol?`n`nEvery project is first backed up as-is, then Claude works in a new working copy without asking questions (permissions skipped). Changes are applied to the project only if a second check approves them; otherwise the project stays untouched.`n`nFolder: {0}`nNo file in your projects is ever permanently deleted: small files the patrol finds useless are, if they pass the checks, moved to the patrol archive and kept 30 days. The computer stays awake until it finishes, then goes to sleep."
+    patrolAsk = "Start the patrol?`n`nEvery project is first backed up as-is, then Claude works in a new working copy without asking questions (permissions skipped). Changes are applied to the project only if a second check approves them; otherwise the project stays untouched.`n`nFolder: {0}`nNo file in your projects is ever deleted or moved; the patrol only writes new and changed files. Push, publish, deploy and shell access to the project folder are blocked. The computer stays awake until it finishes, then goes to sleep."
     pDone = 'Applied to the project (previous version: {0})'; pHeld = 'Not applied, waiting for review: {0}'; pFail = 'Error: {0}'; pBrief = 'Morning briefing'; pNotApplied = 'not applied, project unchanged; working copy: {0}'; pLast = 'Open the last morning briefing'; pFolder = 'Open the patrol folder'
     pPrev = 'Earlier patrols of this project (newest first; status and report path): {0}. If an earlier patrol was not applied or ended with an error, its work is not in the project: if needed, read it from that folder''s calisma copy and bring it here.'; pNoPrev = 'There is no earlier patrol report for this project; work out the context from the project files and past conversations.'
     pApply = 'If the check approves, this folder is applied to the project automatically (except DEVRIYE-RAPOR.md and DEVRIYE-SORUNLAR.md); no "files to copy to the original" list is needed. Only new and changed files are applied; deletes and moves never reach the project. Use TEMP for temporary files; TEMP points into this patrol''s folder.'
-    pPrompt = "PATROL MODE. The user is asleep: ask no questions, wait for no approval, work proactively. This folder is a patrol copy of the project; work only inside it and never write to the original project ({0}) or anything outside this folder. In order: 1) Work out where things were left off, what the user wants and what was planned (past conversations, git log, README, CLAUDE.md, TODO/plan notes). 2) Do not delete, move or rename files (it is not applied and leaves duplicates); put folder layout suggestions in the report. 3) Do the work that is ready: videos whose script/content is ready, feedback waiting to be applied, needed updates and builds. Do NOT do anything outbound or irreversible (push, deploy, store upload, email, payment, posting); prepare it and note it in the report. 4) Improve the project: fix bugs, fill gaps, raise quality (without breaking behavior). 5) Plan the next steps. Reports of earlier patrols are in the dated folders under {1} ({2}\DEVRIYE-RAPOR.md; if not applied, {2}\calisma\DEVRIYE-RAPOR.md); read only. Finally write DEVRIYE-RAPOR.md in this folder: done, improved, waiting for the user's decision, next steps. List the general errors and gaps you hit while working (broken build, missing tool/access, unclear request, problems with the patrol itself) as bullets in DEVRIYE-SORUNLAR.md."
+    pPrompt = "PATROL MODE. The user is asleep: ask no questions, wait for no approval, work proactively. This folder is a patrol copy of the project; work only inside it and never write to the original project ({0}) or anything outside this folder. In order: 1) Work out where things were left off, what the user wants and what was planned (past conversations, git log, README, CLAUDE.md, TODO/plan notes). 2) Do not delete, move or rename files (blocked; no delete ever reaches the project); list files you find useless and folder layout suggestions in the report under 'Suggested for removal', the user decides. 3) Do the work that is ready: videos whose script/content is ready, feedback waiting to be applied, needed updates and builds. Do NOT do anything outbound or irreversible (push, deploy, store upload, email, payment, posting); prepare it and note it in the report. 4) Improve the project: fix bugs, fill gaps, raise quality (without breaking behavior). 5) Plan the next steps. Reports of earlier patrols are in the dated folders under {1} ({2}\DEVRIYE-RAPOR.md; if not applied, {2}\calisma\DEVRIYE-RAPOR.md); read only. Finally write DEVRIYE-RAPOR.md in this folder: done, improved, waiting for the user's decision, next steps. List the general errors and gaps you hit while working (broken build, missing tool/access, unclear request, problems with the patrol itself) as bullets in DEVRIYE-SORUNLAR.md."
     pVerify = "PATROL CHECK. This folder is a copy of the project {0} changed during the patrol; the unchanged version is in {1}. Compare them (file list, git diff, key files). Look for data loss, deleted or corrupted important files, broken code/build, exposed secrets; fix small issues in this folder. Ask no questions; write nothing outside this folder. Finally append a short check note to the bottom of DEVRIYE-RAPOR.md and, on its own line, one of: VERDICT: OK  or  VERDICT: REJECT - <reason>"
-    trayShow = 'Show Claunchpad'; quit = 'Quit'; logoTip = 'Change logo (click or drop an image)'; dirty = 'uncommitted changes' }
+    trayShow = 'Show Claunchpad'; quit = 'Quit'; logoTip = 'Change logo (click or drop an image)'; dirty = 'uncommitted changes'
+    viewer = 'Viewer'; viewTitle = 'Claunchpad Viewer'; mView = 'Open in viewer'; viewTip = 'Images, videos and PDFs your projects produce, in one place, newest first'
+    v_all = 'All'; v_img = 'Images'; v_vid = 'Video'; v_aud = 'Audio'; v_allProj = 'All projects'; v_reveal = 'Show in folder'; v_pick = 'Pick a file on the left'; v_play = 'Play'
+    v_empty = 'Nothing yet. When Claude makes an image, video or PDF in your projects, it shows up here by itself.'; v_lost = 'The viewer has closed. Reopen it with the Viewer button in the panel.'
+    v_desk = 'Desktop'; v_dl = 'Downloads'; v_sent = 'Sent'; v_newB = 'NEW'; v_zin = 'Zoom in'; v_zout = 'Zoom out'; v_fit = 'Fit to window'; v_open = 'Open in app'; v_search = 'Search file names'; v_noMatch = 'No files match this filter.' }
 }[$lang]
 
 # ayarlardan; yoksa mevcut projeler\ klasörü (dil değişse de korunur), o da yoksa dile göre
@@ -582,7 +691,7 @@ function Set-PanelLnk([string]$path, [string]$extra) {
 # durum kayıt defterinde: PatrolPid (çalışıyor), PatrolNow (şu anki proje), PatrolStop (panelden durdur isteği)
 $patrolRoot = Join-Path $HOME 'Claunchpad-Devriye'
 $patrolSkip = 'node_modules', '.venv', 'venv', '__pycache__'   # yeniden kurulabilir; projedekiler hiç dokunulmadan kalır
-$patrolOut  = 'DEVRIYE-RAPOR.md', 'DEVRIYE-SORUNLAR.md', 'DEVRIYE-SIL.txt'   # devriye klasöründe kalır, projeye işlenmez
+$patrolOut  = 'DEVRIYE-RAPOR.md', 'DEVRIYE-SORUNLAR.md'   # devriye klasöründe kalır, projeye işlenmez
 $limitRx    = 'usage limit|limit reached|hit your .{0,20}limit|rate.?limit|out of (extra )?usage'   # ör. "You've hit your 5-hour limit"
 $extraDir   = '_devriye-ek'   # projenin klasör dışındaki parçaları (Extra:<ad>) kopyada bu alt klasörde
 function Get-Extras([string]$name, [string]$dir) {
@@ -623,57 +732,12 @@ function Get-Protected([string]$src, [string]$dst) {
 }
 # çalışma kopyasındaki yeni/değişen dosyaları projeye yazar; ASLA silmez (/MIR /PURGE yasak: kullanıcı kararı, 01.12).
 # atlanan klasörler, junction'lar ve devriye dosyaları hedefte olduğu gibi kalır
-function Sync-Tree([string]$from, [string]$to, [string[]]$exclude, [string[]]$xf = @()) {
+function Sync-Tree([string]$from, [string]$to, [string[]]$exclude) {
     $prot = Get-Protected $from $to
     # /XO: devriye sürerken kullanıcının projede değiştirdiği (kopyadakinden yeni) dosya eski kopyayla ezilmesin
-    $null = robocopy $from $to /E /XO /XJ /R:1 /W:1 /NJH /NJS /NFL /NDL /NP /XD @patrolSkip @exclude @prot /XF @patrolOut @xf
+    $null = robocopy $from $to /E /XO /XJ /R:1 /W:1 /NJH /NJS /NFL /NDL /NP /XD @patrolSkip @exclude @prot /XF @patrolOut
     $LASTEXITCODE
 }
-# ---- kısıtlı silme (kullanıcı kararı 04.12) ----
-# Claude yine hiçbir şey silemez (kanca); yalnızca DEVRIYE-SIL.txt'e "yol | neden" yazar, kontrol adımı listeyi eler.
-# panel her satırı Test-Deletable ile denetler ve dosyayı SİLMEZ, $patrolTrash'e TAŞIR ($patrolTrashDays gün kalır).
-# kayıt defterinde PatrolDelete=0 taşımayı tamamen kapatır
-$patrolTrash = Join-Path $patrolRoot '_silinenler'; $patrolTrashDays = 30
-$delMaxFile = 20MB; $delMaxCount = 20; $delMaxSum = 100MB
-# 30.11'de kaybolan ham çekimler gibi: medya ve arşivler hiçbir koşulda taşınmaz
-$delMedia = '.mp4', '.mov', '.mkv', '.avi', '.m4v', '.webm', '.mts', '.wav', '.mp3', '.flac', '.aif', '.aiff', '.m4a', '.raw', '.cr2', '.cr3', '.nef', '.arw', '.dng', '.heic', '.psd', '.psb', '.ai', '.prproj', '.aep', '.drp', '.blend', '.zip', '.7z', '.rar'
-function Test-RelPath([string]$rel) { $rel -and -not [IO.Path]::IsPathRooted($rel) -and $rel -notmatch '(^|\\)\.\.?(\\|$)|[*?<>|":]|(^|\\)\.git(\\|$)' }
-function Read-DelList([string]$work) {
-    $f = Join-Path $work 'DEVRIYE-SIL.txt'; if (-not (Test-Path -LiteralPath $f)) { return }
-    foreach ($l in [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8)) {
-        $rel, $why = $l -split '\|', 2; $rel = ($rel.Trim().Trim('`', '"', "'") -replace '/', '\') -replace '^\.\\', ''
-        if ($rel -and -not $rel.StartsWith('#')) { [pscustomobject]@{ Rel = $rel; Why = [string]$why.Trim() } } }
-}
-# -1 = taşınabilir, yoksa $L.delWhy'daki neden sırası
-function Test-Deletable([string]$dir, [string]$bak, [string]$rel) {
-    $dir = $dir.TrimEnd('\')
-    if (-not (Test-RelPath $rel)) { return 0 }
-    $full = [IO.Path]::GetFullPath((Join-Path $dir $rel))
-    if (-not $full.StartsWith("$dir\", 'OrdinalIgnoreCase')) { return 0 }
-    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { return 1 }
-    for ($p = $full; $p.Length -gt $dir.Length; $p = Split-Path $p) { if ((Get-Item -LiteralPath $p -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { return 2 } }
-    $fi = Get-Item -LiteralPath $full -Force
-    if ($fi.Length -gt $delMaxFile) { return 3 }
-    if ($delMedia -contains $fi.Extension.ToLower()) { return 4 }
-    # yalnızca devriye başında yedeklenen ve o andan beri hiç değişmemiş dosya: incelenen neyse taşınan o
-    $b = Join-Path $bak $rel
-    if (-not (Test-Path -LiteralPath $b -PathType Leaf) -or (Get-FileHash -LiteralPath $b).Hash -ne (Get-FileHash -LiteralPath $full).Hash) { return 5 }
-    -1
-}
-# rapora satırlar döner; taşınan dosya $dest\<göreli yol>'a gider
-function Invoke-PatrolDeletes($list, [string]$dir, [string]$bak, [string]$dest) {
-    $why = $L.delWhy -split '\|'; $n = 0; $sum = 0; $off = [string](Get-Pref PatrolDelete) -eq '0'
-    foreach ($e in $list) {
-        $r = $(if ($off) { 8 } else { Test-Deletable $dir $bak $e.Rel })
-        if ($r -lt 0) { $src = Join-Path $dir $e.Rel; $len = (Get-Item -LiteralPath $src -Force).Length
-            if ($n -ge $delMaxCount -or $sum + $len -gt $delMaxSum) { $r = 6 }
-            else { try { $t = Join-Path $dest $e.Rel; $null = New-Item -ItemType Directory -Force (Split-Path $t); [IO.File]::Move($src, $t); $n++; $sum += $len } catch { $r = 7 } } }
-        if ($r -lt 0) { "- ✓ ``$($e.Rel)`` · $($e.Why)" } else { "- ✗ ``$($e.Rel)`` · $($why[$r])" }
-    }
-}
-function Remove-OldTrash { if (Test-Path -LiteralPath $patrolTrash) {
-    Get-ChildItem -LiteralPath $patrolTrash -Directory | Where-Object { $_.Name -match '^(\d{4}-\d\d-\d\d)_\d{4}$' -and [datetime]$Matches[1] -lt (Get-Date).AddDays(-$patrolTrashDays) } |
-        ForEach-Object { cmd /c rmdir /s /q "$($_.FullName)" } } }
 # son VERDICT satırı tek başına OK olmalı (raporda alıntılanan "OK ya da REJECT" geçmez)
 function Test-Verdict([string]$report) { $m = [regex]::Matches($report, '(?m)^\W*VERDICT:(.*)$'); $m.Count -gt 0 -and $m[$m.Count - 1].Groups[1].Value.Trim() -match '^OK\W*$' }
 function Test-PatrolOn { $id = Get-Pref PatrolPid; [bool]($id -and (Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object ProcessName -eq 'powershell')) }
@@ -763,7 +827,6 @@ function Start-Patrol {
     $script:guardSet = Join-Path $run 'guard.json'
     $hook = 'powershell -NoProfile -ExecutionPolicy Bypass -File "{0}" -Guard' -f ((Join-Path $PSScriptRoot 'panel.ps1') -replace '\\', '/')
     [IO.File]::WriteAllText($guardSet, (@{ hooks = @{ PreToolUse = @(@{ matcher = 'Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit'; hooks = @(@{ type = 'command'; command = $hook }) }) } } | ConvertTo-Json -Depth 6), $utf8)
-    Remove-OldTrash
     Set-Pref PatrolPid $PID; Remove-Pref PatrolStop; $script:spent = @{}; $script:accNoted = @{}; $script:allSpent = $false
     # sıra: önce yüksek öncelik; aynı öncelikte PatrolFirst listesindekiler (satır başına proje adı) listedeki sırayla
     $first = [Collections.Generic.List[string]]@([string](Get-Pref PatrolFirst) -split '\r?\n' | Where-Object { $_ })
@@ -782,7 +845,7 @@ function Start-Patrol {
             Set-Pref PatrolNow "$($it.Name) ($i/$($items.Count))"
             $safe = $it.Name -replace '[\\/:*?"<>|]', ''; $bak = Join-Path $run "$safe\onceki"; $work = Join-Path $run "$safe\calisma"; $log = Join-Path $run "$safe\claude"
             Write-Host "[$(Get-Date -Format HH:mm)] $($it.Name)" -ForegroundColor Cyan
-            $report = $issues = $who = $delNote = ''
+            $report = $issues = $who = ''
             $status = try {
                 if (-not (Get-ChildItem -LiteralPath $it.Dir -Force | Where-Object Name -ne '.git' | Select-Object -First 1)) { $L.pEmpty } else {
                 Remove-OldPatrols $safe $run   # yer kontrolünden önce: eski kopyaların yeri yeni yedeğe kalsın
@@ -795,35 +858,32 @@ function Start-Patrol {
                     if (-not (Test-Path -LiteralPath $x -PathType Container)) { Add-Issue $it.Name ($L.noDir -f $x); continue }
                     $n++; $sub = "$extraDir\$n-$(Split-Path $x -Leaf)"; Copy-Tree $x (Join-Path $bak $sub); [pscustomobject]@{ Src = $x; Sub = $sub } })
                 Copy-Tree $bak $work
+                # kanca: orijinal proje ve ek klasörleri komut satırında geçemez (devriye klasörünü de kapsayan üst klasörler hariç)
+                $env:CLAUNCHPAD_GUARD_DENY = (@($it.Dir) + @($extras | ForEach-Object Src) | Where-Object { -not "$patrolRoot\".StartsWith("$($_.TrimEnd('\'))\", 'OrdinalIgnoreCase') }) -join '|'
                 $pr = Get-Prio $it.Name
                 $prev = @(Get-PrevPatrols $it.Name $safe $run)
-                $prompt = ($L.pPrompt -f $it.Dir, $patrolRoot, $safe) + ' ' + $L["p_$pr"] + ' ' + $L.pRules + ' ' + $L.pDelRule + ' ' + $L.pApply + ' ' +
+                $prompt = ($L.pPrompt -f $it.Dir, $patrolRoot, $safe) + ' ' + $L["p_$pr"] + ' ' + $L.pRules + ' ' + $L.pApply + ' ' +
                     $(if ($prev) { $L.pPrev -f ($prev -join '; ') } else { $L.pNoPrev }) +
                     $(if ($extras) { ' ' + ($L.pExtra -f $extraDir, (($extras | ForEach-Object { "$($_.Sub) = $($_.Src)" }) -join '; ')) }) +
                     $(if ($it.Self) { ' ' + ($L.pSelf -f (Join-Path $patrolRoot 'SORUNLAR.md')) })
                 $model = $(if ($it.Self) { 'opus' } else { $patrolModel[$pr] })
                 $script:usedAcc = -1; $err = Invoke-PatrolStep $it $work $prompt "$log-1.txt" $patrolTime[$pr] $model
                 $who = $model + $(if ($usedAcc -ge 0) { " · $(Get-AccLabel $usedAcc)" })
-                if (-not $err) { $err = Invoke-PatrolStep $it $work (($L.pVerify -f $it.Dir, $bak) + $L.pDelVerify) "$log-2.txt" 60 'sonnet' }
+                if (-not $err) { $err = Invoke-PatrolStep $it $work ($L.pVerify -f $it.Dir, $bak) "$log-2.txt" 60 'sonnet' }
                 $report = [string](Get-Content -LiteralPath (Join-Path $work 'DEVRIYE-RAPOR.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
                 $issues = [string](Get-Content -LiteralPath (Join-Path $work 'DEVRIYE-SORUNLAR.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
                 if ($err) { $L.pFail -f "$err · $($L.pNotApplied -f $work)" }
                 elseif (Test-Verdict $report) {
-                    # silme listesindeki, devriyenin bu gece yeni yarattığı dosyalar projeye hiç kopyalanmaz
-                    $del = @(Read-DelList $work)
-                    $newOnly = @($del | Where-Object { (Test-RelPath $_.Rel) -and $_.Rel -notlike "$extraDir\*" -and (Test-Path -LiteralPath (Join-Path $work $_.Rel) -PathType Leaf) -and -not (Test-Path -LiteralPath (Join-Path $bak $_.Rel)) })
-                    $rc = Sync-Tree $work $it.Dir @((Join-Path $work $extraDir)) @($newOnly | ForEach-Object { Join-Path $work $_.Rel })
+                    $rc = Sync-Tree $work $it.Dir @((Join-Path $work $extraDir))
                     foreach ($x in $extras) { $rc = [Math]::Max($rc, (Sync-Tree (Join-Path $work $x.Sub) $x.Src @())) }
                     if ($rc -ge 8) { $L.pFail -f "robocopy ($rc), $bak" } else {
-                        $dest = Join-Path $patrolTrash "$(Split-Path $run -Leaf)\$safe"
-                        $dl = @(@($newOnly | ForEach-Object { "- ✓ ``$($_.Rel)`` · $($L.delNew)" }) + @(Invoke-PatrolDeletes @($del | Where-Object { $newOnly -notcontains $_ }) $it.Dir $bak $dest))
-                        if ($dl) { $delNote = "`r`n### $($L.delHead -f $patrolTrashDays, $dest)`r`n$($dl -join "`r`n")`r`n" }
                         # işlendi: calisma artık projenin aynısı, ikinci kopya tutulmaz; raporlar proje klasörüne alınır (yedek onceki'de kalır)
                         foreach ($o in $patrolOut) { $s = Join-Path $work $o; if (Test-Path -LiteralPath $s) { Copy-Item -LiteralPath $s (Join-Path $run $safe) } }
                         cmd /c rmdir /s /q "$work"
                         $L.pDone -f $bak }
                 } else { $L.pHeld -f $work } }
             } catch { $L.pFail -f $_.Exception.Message }
+            Remove-Item env:CLAUNCHPAD_GUARD_DENY -ErrorAction SilentlyContinue
             # Claude'un arka planda bıraktığı sunucu/tarayıcılar (04.12: astro, workerd, chrome saatlerce açık kaldı) bu projenin klasöründen çalışıyorsa kapatılır
             $mine = "$run\$safe\"
             Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { "$($_.CommandLine) $($_.ExecutablePath)".IndexOf($mine, [StringComparison]::OrdinalIgnoreCase) -ge 0 } |
@@ -833,7 +893,7 @@ function Start-Patrol {
             Write-Host "  $status  ($who)"
             if ($issues -match '\S') { Add-Issue $it.Name $issues }
             if ($status -like "$($L.pFail -f '')*") { Add-Issue $it.Name $status }
-            [IO.File]::AppendAllText($brief, "`r`n---`r`n## $($it.Name)`r`n**$status**  ·  $who`r`n`r`n$report`r`n$delNote" + $(if ($issues -match '\S') { "`r`n### $($L.pIssues)`r`n$issues`r`n" }), $utf8)
+            [IO.File]::AppendAllText($brief, "`r`n---`r`n## $($it.Name)`r`n**$status**  ·  $who`r`n`r`n$report`r`n" + $(if ($issues -match '\S') { "`r`n### $($L.pIssues)`r`n$issues`r`n" }), $utf8)
         }
         if ($i -lt $items.Count -or (Get-Pref PatrolStop)) { [IO.File]::AppendAllText($brief, "`r`n---`r`n**$(if ($allSpent) { $L.pAllSpent } else { $L.pStopped })**`r`n", $utf8) }
     } finally { $userStop = [bool](Get-Pref PatrolStop); $null = [N]::SetThreadExecutionState(2147483648); Remove-Pref PatrolPid; Remove-Pref PatrolNow; Remove-Pref PatrolStop }
@@ -842,7 +902,348 @@ function Start-Patrol {
     if (-not $userStop) { $null = [Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false) }
 }
 
+# ---------- oynatıcı ----------
+# projelerde (ve masaüstü/indirilenler) üretilen görsel, video, ses ve PDF'ler tek pencerede, en yenisi üstte.
+# Ayrı gizli süreç (-ViewHost) yerel bir http sunucusu açar, Edge uygulama penceresi (--app) arayüzü gösterir:
+# WinForms'ta video/PDF gösterecek tarayıcı yok, Edge her Windows 11'de var. 10 dk istek gelmezse süreç kapanır.
+# Adresteki rastgele anahtar başka sayfaların yerel dosyalara ulaşmasını engeller; yalnızca tanınan klasörler sunulur.
+# Dışarıdan dosya göstermek için: panel.ps1 -View -Open "<yol>"  (ör. Claude'a "çıktıyı oynatıcıda aç" dersen)
+$viewerCs = @'
+using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Linq; using System.Net; using System.Text; using System.Threading;
+public static class ClViewer {
+  public static string Token = "", Page = "";
+  public static DateTime Last = DateTime.Now;
+  static string[][] roots = new string[0][];   // {etiket, klasör, derinlik}
+  static readonly List<string> sent = new List<string>();
+  static string show = "", proj = ""; static int seq = 0;
+  static string cache; static DateTime cacheAt;
+  static readonly object lk = new object();
+  static readonly Dictionary<string, string> kind = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+    {".png","img"},{".jpg","img"},{".jpeg","img"},{".gif","img"},{".webp","img"},{".bmp","img"},{".svg","img"},{".avif","img"},
+    {".mp4","vid"},{".webm","vid"},{".mov","vid"},{".m4v","vid"},{".mkv","vid"},{".ogv","vid"},
+    {".mp3","aud"},{".wav","aud"},{".m4a","aud"},{".ogg","aud"},{".flac","aud"},{".aac","aud"},{".pdf","pdf"} };
+  static readonly Dictionary<string, string> mime = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
+    {".png","image/png"},{".jpg","image/jpeg"},{".jpeg","image/jpeg"},{".gif","image/gif"},{".webp","image/webp"},{".bmp","image/bmp"},
+    {".svg","image/svg+xml"},{".avif","image/avif"},{".mp4","video/mp4"},{".m4v","video/mp4"},{".mov","video/mp4"},{".webm","video/webm"},
+    {".mkv","video/webm"},{".ogv","video/ogg"},{".mp3","audio/mpeg"},{".wav","audio/wav"},{".m4a","audio/mp4"},{".aac","audio/aac"},
+    {".ogg","audio/ogg"},{".flac","audio/flac"},{".pdf","application/pdf"},{".html","text/html; charset=utf-8"},{".htm","text/html; charset=utf-8"},
+    {".css","text/css"},{".js","text/javascript"},{".json","application/json"},{".woff2","font/woff2"},{".woff","font/woff"},{".ttf","font/ttf"} };
+  static readonly HashSet<string> skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "node_modules", "__pycache__", "venv", "site-packages", "bower_components" };
+
+  public static void SetRoots(string[] lines) {
+    roots = lines.Select(l => l.Split('\t')).Where(a => a.Length == 3 && Directory.Exists(a[1])).ToArray();
+    lock (lk) cache = null;
+  }
+  // dosyayı öne çıkar ve/veya proje süzgecini değiştir; sayfa bir sonraki yoklamada uygular
+  public static void Send(string p, string pj) {
+    lock (lk) {
+      if (!string.IsNullOrEmpty(p)) { sent.RemoveAll(x => string.Equals(x, p, StringComparison.OrdinalIgnoreCase)); sent.Insert(0, p); }
+      show = p ?? ""; proj = pj ?? ""; seq++; cache = null;
+    }
+  }
+  public static void Start(int port) {
+    var l = new HttpListener(); l.Prefixes.Add("http://localhost:" + port + "/"); l.Start();
+    new Thread(() => { while (true) { HttpListenerContext c; try { c = l.GetContext(); } catch { return; } ThreadPool.QueueUserWorkItem(_ => Handle(c)); } }) { IsBackground = true }.Start();
+  }
+
+  static bool Under(string full, string dir) { return full.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase); }
+  public static bool Allowed(string p) {
+    string full; try { full = Path.GetFullPath(p); } catch { return false; }
+    if (roots.Any(r => Under(full, r[1]))) return true;
+    lock (lk) return sent.Any(s => Under(full, Path.GetDirectoryName(s)));   // gönderilen .html yanındaki css/js'i de yükleyebilsin
+  }
+  static void Scan(string dir, int depth, string label, List<KeyValuePair<FileInfo, string>> o, HashSet<string> seen, ref int dirs) {
+    if (++dirs > 3000) return;   // dev klasörlerde yoklama yavaşlamasın
+    try {
+      foreach (var f in new DirectoryInfo(dir).EnumerateFiles()) {
+        if (kind.ContainsKey(f.Extension) && f.Length >= 1024 && seen.Add(f.FullName)) o.Add(new KeyValuePair<FileInfo, string>(f, label));
+      }
+      if (depth <= 0) return;
+      foreach (var d in new DirectoryInfo(dir).EnumerateDirectories()) {
+        if (d.Name.StartsWith(".") || d.Name.StartsWith("$") || skip.Contains(d.Name) || (d.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+        Scan(d.FullName, depth - 1, label, o, seen, ref dirs);
+      }
+    } catch { }
+  }
+  static string Esc(string s) {
+    var b = new StringBuilder("\"");
+    foreach (char ch in s) { if (ch == '"' || ch == '\\') b.Append('\\').Append(ch); else if (ch < 32) b.Append("\\u").Append(((int)ch).ToString("x4")); else b.Append(ch); }
+    return b.Append('"').ToString();
+  }
+  public static string List() {
+    string[] snd; string sh, pj; int sq;
+    lock (lk) { if (cache != null && (DateTime.Now - cacheAt).TotalSeconds < 4) return cache; snd = sent.ToArray(); sh = show; pj = proj; sq = seq; }
+    var o = new List<KeyValuePair<FileInfo, string>>(); var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    var rs = roots;
+    foreach (var p in snd) {
+      var f = new FileInfo(p); if (!f.Exists || !seen.Add(f.FullName)) continue;
+      var r = rs.FirstOrDefault(x => Under(f.FullName, x[1])); o.Add(new KeyValuePair<FileInfo, string>(f, r != null ? r[0] : "*"));
+    }
+    foreach (var r in rs) { int dirs = 0; Scan(r[1], int.Parse(r[2]), r[0], o, seen, ref dirs); }
+    var b = new StringBuilder("{\"seq\":" + sq + ",\"show\":" + Esc(sh) + ",\"proj\":" + Esc(pj) + ",\"items\":[");
+    var epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc); bool first = true;
+    int ns = o.Count(x => snd.Contains(x.Key.FullName, StringComparer.OrdinalIgnoreCase));
+    foreach (var kv in o.Take(ns).Concat(o.Skip(ns).OrderByDescending(x => x.Key.LastWriteTimeUtc).Take(500))) {
+      var f = kv.Key; if (!first) b.Append(','); first = false;
+      b.Append("{\"p\":").Append(Esc(f.FullName)).Append(",\"n\":").Append(Esc(f.Name)).Append(",\"g\":").Append(Esc(kv.Value))
+       .Append(",\"t\":").Append((long)(f.LastWriteTimeUtc - epoch).TotalMilliseconds).Append(",\"s\":").Append(f.Length)
+       .Append(",\"k\":\"").Append(kind[f.Extension]).Append("\"}");
+    }
+    var s = b.Append("]}").ToString();
+    lock (lk) { cache = s; cacheAt = DateTime.Now; }
+    return s;
+  }
+  static string Q(string raw, string name) {
+    int i = raw.IndexOf('?'); if (i < 0) return "";
+    foreach (var kv in raw.Substring(i + 1).Split('&')) { int e = kv.IndexOf('='); if (e > 0 && kv.Substring(0, e) == name) return Uri.UnescapeDataString(kv.Substring(e + 1).Replace('+', ' ')); }
+    return "";
+  }
+  static void Text(HttpListenerResponse r, string s, string type) {
+    var b = Encoding.UTF8.GetBytes(s); r.ContentType = type; r.AddHeader("Cache-Control", "no-store"); r.ContentLength64 = b.Length; r.OutputStream.Write(b, 0, b.Length);
+  }
+  // video ileri sarma için Range şart; dosyanın tamamı belleğe alınmaz
+  static void SendFile(HttpListenerContext c, string p) {
+    var r = c.Response; string ext = Path.GetExtension(p), m;
+    using (var fs = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
+      long len = fs.Length, start = 0, end = len - 1;
+      r.ContentType = mime.TryGetValue(ext, out m) ? m : "application/octet-stream"; r.AddHeader("Accept-Ranges", "bytes"); r.AddHeader("Cache-Control", "max-age=3600");
+      string range = c.Request.Headers["Range"];
+      if (range != null && range.StartsWith("bytes=")) {
+        var a = range.Substring(6).Split(',')[0].Split('-');
+        if (a[0] == "") start = Math.Max(0, len - long.Parse(a[1]));
+        else { start = long.Parse(a[0]); if (a.Length > 1 && a[1] != "") end = Math.Min(long.Parse(a[1]), len - 1); }
+        if (start >= len || start > end) { r.StatusCode = 416; r.AddHeader("Content-Range", "bytes */" + len); return; }
+        r.StatusCode = 206; r.AddHeader("Content-Range", "bytes " + start + "-" + end + "/" + len);
+      }
+      r.ContentLength64 = end - start + 1; if (c.Request.HttpMethod == "HEAD") return;
+      fs.Seek(start, SeekOrigin.Begin); var buf = new byte[65536]; long left = end - start + 1;
+      while (left > 0) { int n = fs.Read(buf, 0, (int)Math.Min(buf.Length, left)); if (n <= 0) break; r.OutputStream.Write(buf, 0, n); left -= n; }
+    }
+  }
+  static void Handle(HttpListenerContext c) {
+    var r = c.Response;
+    try {
+      Last = DateTime.Now;
+      string raw = c.Request.RawUrl, path = Uri.UnescapeDataString(raw.Split('?')[0]), pre = "/" + Token + "/";
+      if (Token.Length < 16 || !path.StartsWith(pre)) { r.StatusCode = 404; return; }
+      string rest = path.Substring(pre.Length);
+      if (rest == "") Text(r, Page, "text/html; charset=utf-8");
+      else if (rest == "ping") Text(r, "ok", "text/plain");
+      else if (rest == "list") Text(r, List(), "application/json; charset=utf-8");
+      else if (rest == "show") { Send(Q(raw, "p"), Q(raw, "proj")); Text(r, "ok", "text/plain"); }
+      else if (rest == "open") { string p = Q(raw, "p"); if (Allowed(p) && File.Exists(p) && kind.ContainsKey(Path.GetExtension(p))) Process.Start(Path.GetFullPath(p)); Text(r, "ok", "text/plain"); }
+      else if (rest == "reveal") { string p = Q(raw, "p"); if (Allowed(p) && File.Exists(p)) Process.Start("explorer.exe", "/select,\"" + Path.GetFullPath(p) + "\""); Text(r, "ok", "text/plain"); }
+      else if (rest.StartsWith("f/")) { string p = rest.Substring(2).Replace('/', '\\'); if (Allowed(p) && File.Exists(p)) SendFile(c, p); else r.StatusCode = 404; }
+      else r.StatusCode = 404;
+    } catch { try { r.StatusCode = 500; } catch { } }
+    finally { try { r.Close(); } catch { } }
+  }
+}
+'@
+
+$viewerHtml = @'
+<!DOCTYPE html><html lang="__LANG__"><head><meta charset="utf-8"><title>__TITLE__</title>
+<style>
+:root{--bg:#1b1b1a;--side:#232322;--line:#323230;--fg:#eceae4;--mut:#9d9b94;--acc:#d97757;--sel:#33302c}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px "Segoe UI",system-ui,sans-serif}
+body{display:flex;overflow:hidden}
+aside{width:330px;flex:none;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column}
+header{padding:14px 14px 12px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--line)}
+h1{font-size:15px;margin:0;font-weight:600}
+input,select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+button{font:inherit;color:var(--fg);cursor:pointer}
+.chips button{background:none;border:1px solid var(--line);color:var(--mut);border-radius:999px;padding:3px 11px;font-size:12px}
+.chips button.on{border-color:var(--acc);color:var(--fg);background:#d9775722}
+#list{flex:1;overflow:auto;padding:6px}
+.it{display:flex;gap:10px;align-items:center;padding:6px;border-radius:8px;cursor:pointer}
+.it:hover{background:#ffffff0b}.it.sel{background:var(--sel);box-shadow:inset 0 0 0 1px #d9775777}
+.th{width:76px;height:50px;flex:none;border-radius:5px;background:#111;overflow:hidden;display:grid;place-items:center;color:var(--mut);font-size:12px;font-weight:600;position:relative}
+.th img,.th video{width:100%;height:100%;object-fit:cover}
+.th i{position:absolute;right:4px;bottom:3px;font-style:normal;font-size:10px;background:#000b;color:#fff;border-radius:3px;padding:0 4px}
+.meta{min-width:0;flex:1}.nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.sub{color:var(--mut);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.new{background:var(--acc);color:#fff;font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:4px;margin-right:6px;vertical-align:1px}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+.bar{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);min-height:54px}
+.bar .t{flex:1;min-width:0}.bar .nm{font-size:14px;font-weight:600}
+.bar button{background:none;border:1px solid var(--line);border-radius:6px;padding:6px 12px;font-size:13px}
+.bar button:hover{border-color:var(--acc)}
+#stage{flex:1;position:relative;min-height:0;overflow:hidden}
+#zoom{display:flex;gap:4px}#zoom[hidden]{display:none}#zr{min-width:62px;font-variant-numeric:tabular-nums}
+#stage>img,#stage>video{position:absolute;inset:16px;margin:auto;max-width:calc(100% - 32px);max-height:calc(100% - 32px)}
+#stage>audio{position:absolute;inset:0;margin:auto;width:min(560px,80%)}
+#stage>iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.play{position:absolute;inset:0;margin:auto;width:88px;height:88px;border-radius:50%;border:0;background:#000000a8;font-size:32px;padding-left:6px}
+.play:hover{background:var(--acc)}
+.empty{position:absolute;inset:0;margin:auto;height:fit-content;color:var(--mut);text-align:center;max-width:420px;line-height:1.55;padding:0 20px}
+#lost{background:#7a2e1f;color:#fff;padding:8px 14px;font-size:13px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+</style></head><body>
+<aside><header><h1>__TITLE__</h1><input id="q" type="search" autocomplete="off"><select id="proj" aria-label="Project"></select><div class="chips" id="chips"></div></header>
+<div id="list" role="listbox"></div></aside>
+<main><div id="lost" hidden></div><div class="bar"><div class="t"><div class="nm" id="nm"></div><div class="sub" id="sub"></div></div><div id="zoom" hidden><button id="zo" aria-label="-">−</button><button id="zr"></button><button id="zi" aria-label="+">+</button></div><button id="open" hidden></button><button id="reveal" hidden></button></div>
+<div id="stage"></div></main>
+<script>
+const T=__TEXT__,base=location.pathname,$=s=>document.querySelector(s),t0=Date.now();
+let items=[],vis=[],sel=null,kind='',proj='',seq=-1,sig='',want=null,first=true;
+const seen=new Set(JSON.parse(sessionStorage.seen||'[]'));
+const url=it=>base+'f/'+it.p.split('\\').map(encodeURIComponent).join('/')+'?v='+it.t;
+const rtf=new Intl.RelativeTimeFormat(document.documentElement.lang,{numeric:'auto'});
+function ago(t){let s=(t-Date.now())/1000;for(const[u,n]of[['second',60],['minute',60],['hour',24],['day',30],['month',12]]){if(Math.abs(s)<n)return rtf.format(Math.round(s),u);s/=n}return rtf.format(Math.round(s),'year')}
+const short=p=>T.home&&p.toLowerCase().startsWith(T.home.toLowerCase()+'\\')?'~'+p.slice(T.home.length):p;   // ekran görüntüsünde kullanıcı adı görünmesin
+const size=b=>b<1e6?Math.round(b/1e3)+' KB':(b/1e6).toFixed(1)+' MB';
+const gname=g=>({'*':T.sent,'*desk':T.desk,'*dl':T.dl})[g]||g;
+const isNew=it=>!seen.has(it.p+it.t)&&it.t>t0-15*60e3;
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.src=e.target.dataset.src;io.unobserve(e.target)}}),{root:$('#list')});
+$('#open').textContent=T.open;$('#open').onclick=()=>sel&&fetch(base+'open?p='+encodeURIComponent(sel.p));$('#q').placeholder=T.search+'   (Ctrl+F)';$('#q').setAttribute('aria-label',T.search);$('#q').oninput=()=>render();
+$('#reveal').textContent=T.reveal;$('#reveal').onclick=()=>sel&&fetch(base+'reveal?p='+encodeURIComponent(sel.p));
+$('#lost').textContent=T.lost;
+const chips=[['',T.all],['img',T.img],['vid',T.vid],['pdf','PDF'],['aud',T.aud]];
+for(const[k,n]of chips){const b=document.createElement('button');b.textContent=n;b.dataset.k=k;b.onclick=()=>{kind=k;render()};$('#chips').append(b)}
+$('#proj').onchange=e=>{proj=e.target.value;render()};
+function stageMsg(t){const d=document.createElement('div');d.className='empty';d.textContent=t;$('#stage').replaceChildren(d)}
+function render(){
+  const groups=[...new Set(items.map(i=>i.g))];if(proj&&!groups.includes(proj))groups.push(proj);
+  const ps=$('#proj'),k=groups.join('\n');
+  if(ps.dataset.k!==k){ps.replaceChildren(new Option(T.allProj,''),...groups.map(g=>new Option(gname(g),g)));ps.dataset.k=k}
+  ps.value=proj;document.querySelectorAll('#chips button').forEach(b=>b.classList.toggle('on',b.dataset.k===kind));
+  const q=$('#q').value.trim().toLowerCase();vis=items.filter(i=>(!kind||i.k===kind)&&(!proj||i.g===proj)&&(!q||i.n.toLowerCase().includes(q)));
+  const s=kind+'|'+proj+'|'+q+'|'+vis.map(i=>i.p+i.t+isNew(i)).join('|');
+  if(s!==sig){sig=s;$('#list').replaceChildren(...vis.map(row))}
+  if(want){const w=items.find(i=>i.p.toLowerCase()===want.toLowerCase());if(w){want=null;if(!vis.includes(w)){kind='';proj='';$('#q').value='';return render()}pick(w)}}
+  if(first&&vis.length){first=false;if(!sel)pick(vis[0])}
+  if(!sel)stageMsg(vis.length?T.pick:items.length?T.noMatch:T.empty);
+  mark();
+}
+function row(it){
+  const d=document.createElement('div');d.className='it';d.dataset.p=it.p;d.setAttribute('role','option');
+  d.innerHTML='<div class="th"></div><div class="meta"><div class="nm"></div><div class="sub"></div></div>';
+  const th=d.firstChild,nm=d.querySelector('.nm');
+  if(it.k==='img'){const m=new Image();m.loading='lazy';m.alt='';m.src=url(it);th.append(m)}
+  else if(it.k==='vid'){const v=document.createElement('video');v.muted=true;v.preload='metadata';v.dataset.src=url(it)+'#t=0.5';io.observe(v);th.append(v);th.insertAdjacentHTML('beforeend','<i>▶</i>')}
+  else th.textContent=it.k==='pdf'?'PDF':'♪';
+  if(isNew(it))nm.innerHTML='<span class="new">'+T.newB+'</span>';nm.append(it.n);
+  d.querySelector('.sub').textContent=gname(it.g)+' · '+ago(it.t);
+  d.onclick=()=>pick(it);return d;
+}
+function mark(){document.querySelectorAll('.it').forEach(e=>{const on=!!sel&&e.dataset.p===sel.p;e.classList.toggle('sel',on);e.setAttribute('aria-selected',on)})}
+function pick(it){
+  sel=it;seen.add(it.p+it.t);sessionStorage.seen=JSON.stringify([...seen]);mark();
+  const e=[...document.querySelectorAll('.it')].find(e=>e.dataset.p===it.p);if(e){e.querySelector('.new')?.remove();e.scrollIntoView({block:'nearest'})}
+  $('#nm').textContent=it.n;$('#sub').textContent=gname(it.g)+' · '+ago(it.t)+' · '+size(it.s)+' · '+short(it.p);$('#sub').title=it.p;$('#reveal').hidden=$('#open').hidden=false;
+  const st=$('#stage'),u=url(it);st.replaceChildren();zm=null;z=1;zx=zy=0;
+  if(it.k==='img'){const m=new Image();m.src=u;m.alt=it.n;m.draggable=false;m.onload=()=>zset(1);st.append(m);zm=m;
+    m.ondblclick=e=>{const r=st.getBoundingClientRect(),n=m.naturalWidth/m.offsetWidth;zset(z!==1?1:(n>1.05?n:2),e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2)}}
+  else if(it.k==='pdf'){const f=document.createElement('iframe');f.src=u;f.title=it.n;st.append(f)}   // PDF'in kendi yakınlaştırması var
+  else{const v=document.createElement(it.k==='vid'?'video':'audio');v.controls=true;v.preload='metadata';v.src=u;st.append(v);   // otomatik oynatma yok
+    const b=document.createElement('button');b.className='play';b.textContent='▶';b.setAttribute('aria-label',T.play);b.onclick=()=>v.play();
+    v.onplay=()=>b.hidden=true;v.onpause=()=>b.hidden=false;st.append(b);if(it.k==='vid'){zm=v;v.onloadedmetadata=()=>zset(1)}}
+  $('#zoom').hidden=!zm;zset(1);
+}
+// yakınlaştırma: tekerlek imlecin olduğu noktaya, sürükle = kaydır, çift tık = sığdır / gerçek boyut, + - 0 tuşları
+let zm=null,z=1,zx=0,zy=0,drag=null;
+function zset(nz,px=0,py=0){
+  if(!zm)return;nz=Math.min(20,Math.max(.2,nz));const lx=(px-zx)/z,ly=(py-zy)/z;zx=px-lx*nz;zy=py-ly*nz;z=nz;if(Math.abs(z-1)<.01){z=1;zx=zy=0}
+  zm.style.transform=z===1?'':`translate(${zx}px,${zy}px) scale(${z})`;zm.style.cursor=z>1?'grab':zm.tagName==='IMG'?'zoom-in':'';
+  const nw=zm.naturalWidth||zm.videoWidth;$('#zr').textContent=nw&&zm.offsetWidth?Math.round(z*zm.offsetWidth/nw*100)+'%':Math.round(z*100)+'%';
+}
+$('#zi').onclick=()=>zset(z*1.25);$('#zo').onclick=()=>zset(z/1.25);$('#zr').onclick=()=>zset(1);
+$('#zi').title=T.zin+'  (+)';$('#zo').title=T.zout+'  (−)';$('#zr').title=T.fit+'  (0)';
+$('#stage').addEventListener('wheel',e=>{if(!zm)return;e.preventDefault();const r=$('#stage').getBoundingClientRect();
+  zset(z*Math.pow(1.0018,-e.deltaY),e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2)},{passive:false});
+$('#stage').addEventListener('pointerdown',e=>{if(zm&&z>1&&e.target===zm&&e.button===0){drag={x:e.clientX-zx,y:e.clientY-zy};zm.style.cursor='grabbing'}});
+addEventListener('pointermove',e=>{if(drag){zx=e.clientX-drag.x;zy=e.clientY-drag.y;zm.style.transform=`translate(${zx}px,${zy}px) scale(${z})`}});
+addEventListener('pointerup',()=>{if(drag){drag=null;zm&&(zm.style.cursor='grab')}});
+addEventListener('resize',()=>zset(z));
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey&&e.key==='f')||(e.key==='/'&&e.target===document.body)){e.preventDefault();$('#q').focus();$('#q').select();return}
+  if(e.key==='Escape'&&e.target.id==='q'){e.target.value='';render();e.target.blur();return}
+  if(e.key==='Enter'&&sel&&e.target===document.body){fetch(base+'open?p='+encodeURIComponent(sel.p));return}
+  if(e.target.tagName==='SELECT'||e.target.tagName==='INPUT'&&e.key!=='ArrowDown'&&e.key!=='ArrowUp'||!vis.length)return;
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const i=vis.indexOf(sel);pick(vis[Math.max(0,Math.min(vis.length-1,i+(e.key==='ArrowDown'?1:-1)))])}
+  else if(e.key===' '&&e.target===document.body){const v=$('#stage video,#stage audio');if(v){e.preventDefault();v.paused?v.play():v.pause()}}
+  else if(zm&&(e.key==='+'||e.key==='=')){e.preventDefault();zset(z*1.25)}
+  else if(zm&&e.key==='-'){e.preventDefault();zset(z/1.25)}
+  else if(zm&&e.key==='0'){e.preventDefault();zset(1)}
+});
+async function poll(){
+  try{const d=await (await fetch(base+'list',{cache:'no-store'})).json();$('#lost').hidden=true;items=d.items;
+    if(d.seq!==seq){const ap=seq!==-1||d.seq>0;seq=d.seq;if(ap){proj=d.proj;if(d.show){kind='';want=d.show}}}
+    if(sel&&!items.some(i=>i.p===sel.p)){sel=null}
+    render();
+  }catch(e){$('#lost').hidden=false}
+}
+const bc=new BroadcastChannel('claunchpad-viewer');bc.onmessage=()=>window.close();bc.postMessage(1);   // tek pencere: yeni açılan eskisini kapatır
+poll();setInterval(poll,4000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});   // küçültülmüşken zamanlayıcı yavaşlar
+</script></body></html>
+'@
+
+function Get-ViewerRoots {
+    $dl = $shellApp.NameSpace('shell:Downloads').Self.Path
+    @(Get-Items | Where-Object Exists | ForEach-Object { "$($_.Name)`t$($_.Dir)`t6" }) + "*desk`t$desk`t2" + $(if ($dl) { "*dl`t$dl`t1" })
+}
+function Open-ViewerWindow([string]$url) {
+    # Edge ya da Chrome: ikisi de adres çubuksuz uygulama penceresi (--app) açar; yoksa varsayılan tarayıcı
+    $br = foreach ($exe in 'msedge.exe', 'chrome.exe') { foreach ($k in 'HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\WOW6432Node', 'HKCU:\SOFTWARE') {
+        (Get-ItemProperty "$k\Microsoft\Windows\CurrentVersion\App Paths\$exe" -ErrorAction SilentlyContinue).'(default)' } }
+    $br = @($br) + "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" | Where-Object { $_ -and (Test-Path -LiteralPath $_.Trim('"')) } | Select-Object -First 1
+    if ($br) { Start-Process $br.Trim('"') "--app=$url --window-size=1320,860" } else { Start-Process $url }
+}
+# çalışan oynatıcı varsa ona gönderir ve öne getirir, yoksa gizli bir oynatıcı süreci başlatır
+function Open-Viewer([string]$open, [string]$proj) {
+    $files = @($open -split '\|' | Where-Object { $_ } | ForEach-Object { (Resolve-Path -LiteralPath $_ -ErrorAction Stop).ProviderPath }); $open = $files -join '|'
+    $base = "http://localhost:$(Get-Pref ViewPort)/$(Get-Pref ViewToken)/"
+    try {
+        foreach ($x in @($files) + $(if (-not $files) { '' })) {
+            $w = [Net.WebRequest]::Create($base + "show?p=$([uri]::EscapeDataString($x))&proj=$([uri]::EscapeDataString($proj))"); $w.Timeout = 2000; $w.GetResponse().Close() }
+        # AppActivate küçültülmüş pencereyi geri açmıyor
+        $h = [N]::FindViewer($L.viewTitle)
+        if ($h -eq [IntPtr]::Zero) { Open-ViewerWindow $base } else { [N]::Front($h) }
+        return
+    } catch {}
+    $a = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'panel.ps1')`" -ViewHost" + $(if ($open) { " -Open `"$open`"" }) + $(if ($proj) { " -Proj `"$proj`"" })
+    $si = New-Object Diagnostics.ProcessStartInfo 'powershell.exe', $a -Property @{ UseShellExecute = $false; CreateNoWindow = $true }
+    [void][Diagnostics.Process]::Start($si)
+}
+function Start-ViewerHost([string]$open, [string]$proj) {
+    if (-not ('ClViewer' -as [type])) { Add-Type -TypeDefinition $viewerCs }
+    $tl = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0; $tl.Start(); $port = $tl.LocalEndpoint.Port; $tl.Stop()
+    $txt = @{}; foreach ($k in 'all', 'img', 'vid', 'aud', 'allProj', 'reveal', 'empty', 'pick', 'lost', 'desk', 'dl', 'sent', 'newB', 'play', 'zin', 'zout', 'fit', 'open', 'search', 'noMatch') { $txt[$k] = $L["v_$k"] }; $txt.home = $HOME
+    [ClViewer]::Token = [guid]::NewGuid().ToString('N')
+    [ClViewer]::Page = $viewerHtml.Replace('__TEXT__', ($txt | ConvertTo-Json -Compress)).Replace('__TITLE__', $L.viewTitle).Replace('__LANG__', $lang)
+    [ClViewer]::SetRoots([string[]](Get-ViewerRoots)); foreach ($x in @($open -split '\|')) { [ClViewer]::Send($x, $proj) }; [ClViewer]::Start($port)
+    Set-Pref ViewPort $port; Set-Pref ViewToken ([ClViewer]::Token); [N]::CloseAll($L.viewTitle)
+    for ($i = 0; $i -lt 20 -and [N]::FindViewer($L.viewTitle) -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 100 }   # eskiler kapanmadan yenisi aranmasın
+    Open-ViewerWindow "http://localhost:$port/$([ClViewer]::Token)/"
+    for ($i = 0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 300; $h = [N]::FindViewer($L.viewTitle); if ($h -ne [IntPtr]::Zero) { [N]::Front($h); break } }   # yeni pencere arkada açılabiliyor
+    while (([DateTime]::Now - [ClViewer]::Last).TotalMinutes -lt 10) { Start-Sleep -Seconds 30; [ClViewer]::SetRoots([string[]](Get-ViewerRoots)) }
+}
+
+# kancayı her Claude hesabının settings.json'una ekler (zaten varsa dokunmaz); önce .claunchpad-bak yedeği alınır
+function Install-ViewerHook {
+    $cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'panel.ps1')`" -ViewHook"
+    $entry = @{ hooks = @(@{ type = 'command'; command = $cmd; timeout = 30 }) }
+    foreach ($a in Get-Accs) { $s = Join-Path (Get-AccDir $a) 'settings.json'
+        if (-not (Test-Path -LiteralPath (Split-Path $s))) { continue }
+        $txt = $(if (Test-Path -LiteralPath $s) { [IO.File]::ReadAllText($s, [Text.Encoding]::UTF8) } else { '{}' })
+        if ($txt -match '-ViewHook') { continue }
+        if ($txt -match '"hooks"\s*:') {   # başka kancalar var: JSON olarak birleştir
+            $o = $txt | ConvertFrom-Json
+            if ($o.hooks.Stop) { $o.hooks.Stop = @($o.hooks.Stop) + $entry } else { $o.hooks | Add-Member Stop @($entry) }
+            $txt = $o | ConvertTo-Json -Depth 50
+        } else {   # metne ekle: dosyanın geri kalanı (biçim, kodlama) aynen kalır
+            $hk = '"hooks": { "Stop": [ ' + (ConvertTo-Json $entry -Depth 5 -Compress) + ' ] }'
+            $txt = [regex]::new('^\s*\{').Replace($txt, "{`n  $hk" + $(if ($txt -match '"\w') { ',' }), 1)
+        }
+        if (Test-Path -LiteralPath $s) { Copy-Item -LiteralPath $s "$s.claunchpad-bak" -Force }
+        [IO.File]::WriteAllText($s, $txt, (New-Object Text.UTF8Encoding $false))
+    }
+}
+
 if ($Install) {
+    Install-ViewerHook
     Remove-Item -LiteralPath (Join-Path $desk 'Claude Kisayol Paneli.lnk') -ErrorAction SilentlyContinue   # eski adı
     Set-PanelLnk (Join-Path $desk 'Claunchpad.lnk')
     Write-Host $L.installed
@@ -851,6 +1252,9 @@ if ($Install) {
 }
 
 if ($Patrol) { Start-Patrol; return }
+if ($ViewHost) { Start-ViewerHost $Open $Proj; return }
+if ($View) { Open-Viewer $Open $Proj; return }
+if ($ViewHook) { Open-Viewer ($hookFiles -join '|') ''; exit 0 }
 if ($NoUI) { return }
 
 # ---------- arayüz (V2) ----------
@@ -1017,7 +1421,7 @@ $fName  = New-Font 10 'Segoe UI Semibold'; $fSub = New-Font 8.5; $fSide = New-Fo
 $fCap   = New-Font 7.5 'Segoe UI Semibold'; $fBtn = New-Font 9 'Segoe UI Semibold'; $fMenu = New-Object Drawing.Font 'Segoe UI', 9.5
 $fIco   = New-Font 9.5 'Segoe MDL2 Assets'; $fIcoS = New-Font 8 'Segoe MDL2 Assets'; $fIcoB = New-Font 14 'Segoe MDL2 Assets'
 [ClButton]::GlyphFont = New-Font 9 'Segoe MDL2 Assets'
-$glyph = @{ add = [string][char]0xE710; more = [string][char]0xE712; gear = [string][char]0xE713; search = [string][char]0xE721; play = [string][char]0xE768
+$glyph = @{ add = [string][char]0xE710; more = [string][char]0xE712; gear = [string][char]0xE713; search = [string][char]0xE721; play = [string][char]0xE768; video = [string][char]0xE714
             pin = [string][char]0xE840; sort = [string][char]0xE8CB; branch = [string][char]0xE8AB; hist = [string][char]0xE81C; key = [string][char]0xE765; folder = [string][char]0xE8B7; web = [string][char]0xE774 }
 $tfL = [Windows.Forms.TextFormatFlags]'EndEllipsis, NoPadding'; $tfR = [Windows.Forms.TextFormatFlags]'Right, NoPadding'; $tfC = [Windows.Forms.TextFormatFlags]'HorizontalCenter, EndEllipsis'
 $tfP = [Windows.Forms.TextFormatFlags]'PathEllipsis, NoPadding'
@@ -1110,7 +1514,11 @@ $list = New-Object ClCanvas -Property @{ Left = $x0 - 10; Top = 122; Width = $W 
     BackColor = $pal.bg; AllowDrop = $true; AccessibleName = 'Projects' }
 $bAdd = New-Btn $L.add $x0 ($H - 52) 140 34 'Bottom,Left' 'primary' $glyph.add
 $bNew = New-Btn $L.new ($x0 + 148) ($H - 52) 128 34 'Bottom,Left' 'default'
+$bView = New-Btn $L.viewer ($x0 + 284) ($H - 52) 128 34 'Bottom,Left' 'default' $glyph.video; $tip.SetToolTip($bView, $L.viewTip); $bView.Add_Click({ Open-Viewer '' '' })
 $bPatrol = New-Btn $L.patrolOff ($W - $mx - 250) ($H - 52) 250 34 'Bottom,Right' 'default'; $tip.SetToolTip($bPatrol, $L.patrolDesc)
+# dar pencerede Oynatıcı düğmesinin üstüne binmesin: sağ kenar sabit, genişlik kalan yere göre
+$patrolW = $bPatrol.Width
+$fitPatrol = { $r = $bPatrol.Right; $w = [Math]::Max(110, [Math]::Min($patrolW, $r - $bView.Right - 8)); if ($w -ne $bPatrol.Width) { $bPatrol.SetBounds($r - $w, $bPatrol.Top, $w, $bPatrol.Height) } }; $f.Add_Resize($fitPatrol); $f.Add_Shown($fitPatrol)
 $tip.SetToolTip($bAdd, "$($L.pickAdd)  (Ctrl+O)"); $tip.SetToolTip($bNew, "$($L.new)  (Ctrl+N)"); $tip.SetToolTip($bAll, "$($L.openAll)  (Ctrl+Shift+Enter)")
 $edit = New-Object Windows.Forms.TextBox -Property @{ BorderStyle = 'None'; Visible = $false; BackColor = $pal.field; ForeColor = $pal.fg }   # satır içi yeniden adlandırma
 $editCtx = @{ kind = ''; obj = $null }
@@ -1125,8 +1533,9 @@ $f.Add_Paint({ param($s, $e)
     $tw = [Math]::Min([ClUI]::Width($title, $fTitle), $bSort.Left - $x - 60)
     [ClUI]::Text($g, $title, $fTitle, (RF $x 18 ($tw + 4) 40), $pal.fg, $tfL)
     [ClUI]::Text($g, [string]$rows.Count, $fSide, (RF ($x + $tw + 10) 21 50 40), $pal.muted, $tfL)
-    $hy = $f.ClientSize.Height - 52; $hx = $bNew.Right + 16
-    [ClUI]::Text($g, $L.hint, $fSub, (RF $hx $hy ($bPatrol.Left - 16 - $hx) 34), $pal.muted, ($tfR -bor [Windows.Forms.TextFormatFlags]::EndEllipsis))
+    $hy = $f.ClientSize.Height - 52; $hx = $bView.Right + 16
+    $hw = $bPatrol.Left - 16 - $hx   # sığmıyorsa hiç çizilmez ("..." kalıntısı kalmasın)
+    if ([ClUI]::Width($L.hint, $fSub) -le $hw) { [ClUI]::Text($g, $L.hint, $fSub, (RF $hx $hy $hw 34), $pal.muted, $tfR) }
 })
 
 # ---------- kenar çubuğu: sekmeler ----------
@@ -1528,7 +1937,7 @@ $f.Add_KeyPress({ param($s, $e)
     if ($f.ActiveControl -in $list, $side -and -not [char]::IsControl($e.KeyChar) -and $e.KeyChar -ne ' ') {
         [void]$search.Focus(); $search.Text += $e.KeyChar; $search.SelectionStart = $search.Text.Length; $e.Handled = $true } })
 
-$f.Controls.AddRange(@($list, $bAll, $bSort, $bAdd, $bNew, $bPatrol, $side))
+$f.Controls.AddRange(@($list, $bAll, $bSort, $bAdd, $bNew, $bView, $bPatrol, $side))
 
 # ---------- ayarlar ----------
 $pSet = New-Object Windows.Forms.Panel -Property @{ Left = $sideW; Top = 0; Width = $W - $sideW; Height = $H; Anchor = 'Top,Bottom,Left,Right'; AutoScroll = $true; BackColor = $pal.bg; Visible = $false }
@@ -1720,6 +2129,7 @@ $mCol  = $menu.Items.Add($L.mColor)
 $mLaunch = Add-Menu $L.mLaunch { Show-Launch (Sel) }
 [void]$menu.Items.Add('-')
 $mExp  = Add-Menu $L.mExp { Start-Process explorer.exe (Sel).Dir }
+$mView = Add-Menu $L.mView { Open-Viewer '' (Sel).Name }
 # code.cmd bir toplu dosya: Windows Terminal varsayılansa boş terminal açar. Varsa Code.exe doğrudan
 $codeCmd = (Get-Command code -ErrorAction SilentlyContinue).Source
 $codeExe = $(if ($codeCmd) { $e = Join-Path (Split-Path (Split-Path $codeCmd)) 'Code.exe'; if (Test-Path -LiteralPath $e) { $e } else { $codeCmd } })
@@ -1734,7 +2144,7 @@ $mDel  = Add-Menu $L.mDel { $it = Sel
     if ([Windows.Forms.MessageBox]::Show($f, ($L.delAsk -f $it.Name), $L.del, 'YesNo') -eq 'Yes') { Try-Do { Remove-Item -LiteralPath $it.Lnk; Remove-ProjectIcons $it.Name } } } 'Del'
 $menu.Add_Opening({ param($s, $e)
     $it = Sel; if (-not $it) { $e.Cancel = $true; return }
-    foreach ($m in $mOpen, $mCont, $mPick, $mTest, $mExp, $mCode, $mCopy, $mMove, $mLogo, $mLetter, $mAlt, $mAcc, $mLaunch, $mRen) { if ($m) { $m.Enabled = $it.Exists } }
+    foreach ($m in $mOpen, $mCont, $mPick, $mTest, $mExp, $mView, $mCode, $mCopy, $mMove, $mLogo, $mLetter, $mAlt, $mAcc, $mLaunch, $mRen) { if ($m) { $m.Enabled = $it.Exists } }
     $mPin.Text = $(if ($it.Pin) { $L.mUnpin } else { $L.mPin })
     $mAlt.DropDownItems.Clear()
     foreach ($a in $tabOrder) { if ($a -ne $it.Tab) {
@@ -1836,6 +2246,7 @@ foreach ($pl in (Join-Path $desk 'Claunchpad.lnk'), $startLnk) { if ((Test-Path 
 foreach ($it in Get-Items) { $k = Get-Link $it.Lnk
     if ($k.Arguments -notmatch 'DISABLE_TERMINAL_TITLE') { $k.Arguments = $k.Arguments -replace "WindowTitle='([^']*)'; ", 'WindowTitle=''$1''; $$env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE=''1''; '; $k.Save() } }
 Refresh-List
+try { Install-ViewerHook } catch {}   # Claude cevabında görsel/video/PDF geçerse oynatıcı açılsın
 Update-Hotkey
 if (-not (Get-Pref IntroSeen)) { Show-Screen $pIntro }
 if ($Settings) { Show-Settings }

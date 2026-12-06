@@ -63,6 +63,27 @@ Check 'kanca: ../ ile kaçış engellenir' ((Test-Guard 'Edit' @{ file_path = "$
 $env:CLAUNCHPAD_GUARD_ROOT = "$t\proj-degil"
 Check 'kanca: cd sonrası cwd''ye yazma engellenir' ((Test-Guard 'Write' @{ file_path = "$t\work\a.md" }) -eq 2)
 Remove-Item env:CLAUNCHPAD_GUARD_ROOT
+Check 'kanca: git push engellenir' ((Test-Guard 'Bash' @{ command = 'git add . && git push origin main' }) -eq 2)
+Check 'kanca: npm publish engellenir' ((Test-Guard 'Bash' @{ command = 'npm publish --access public' }) -eq 2)
+Check 'kanca: deploy engellenir' ((Test-Guard 'Bash' @{ command = 'npx wrangler deploy' }) -eq 2)
+Check 'kanca: vercel engellenir, vercel dev geçer' ((Test-Guard 'Bash' @{ command = 'npx vercel --prod' }) -eq 2 -and (Test-Guard 'Bash' @{ command = 'npx vercel dev' }) -eq 0)
+Check 'kanca: git commit geçer' ((Test-Guard 'Bash' @{ command = 'git commit -m "fix"' }) -eq 0)
+Check 'kanca: mklink engellenir' ((Test-Guard 'Bash' @{ command = "cmd /c mklink /J x $t\proj" }) -eq 2)
+Check 'kanca: New-Item Junction engellenir' ((Test-Guard 'PowerShell' @{ command = 'New-Item -ItemType Junction -Path x -Target y' }) -eq 2)
+Check 'kanca: ln -s engellenir' ((Test-Guard 'Bash' @{ command = 'ln -sf ../a b' }) -eq 2)
+$env:CLAUNCHPAD_GUARD_DENY = "$t\proj"
+Check 'kanca: orijinal projeye komutla yazma engellenir' ((Test-Guard 'Bash' @{ command = "echo x > `"$t\proj\a.txt`"" }) -eq 2)
+Check 'kanca: Git Bash yazımıyla da engellenir' ((Test-Guard 'Bash' @{ command = 'cp a.txt ' + ("$t\proj" -replace '^([A-Za-z]):', '/$1' -replace '\\', '/').ToLower() + '/' }) -eq 2)
+Check 'kanca: benzer adlı klasör engellenmez' ((Test-Guard 'Bash' @{ command = "ls $t\proj-2" }) -eq 0)
+Check 'kanca: kopyada komut geçer' ((Test-Guard 'Bash' @{ command = "npm test --prefix $t\work" }) -eq 0)
+# 06.12 gerçek claude denemesinde bulundu: yasak klasör TEMP altındaysa Write geçiyordu
+$oldTemp = $env:TEMP; $env:TEMP = $t
+Check 'kanca: TEMP altındaki orijinal projeye Write engellenir' ((Test-Guard 'Write' @{ file_path = "$t\proj\b.txt" }) -eq 2)
+$env:TEMP = $oldTemp
+Remove-Item env:CLAUNCHPAD_GUARD_DENY
+$ErrorActionPreference = 'Continue'; 'bozuk json{' | powershell -NoProfile -ExecutionPolicy Bypass -File $panel -Guard 2>$null; $rcBad = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
+Check 'kanca: bozuk girdide engeller (fail-closed)' ($rcBad -eq 2)
+Check 'silme özelliği tamamen kaldırıldı' (-not (Select-String -LiteralPath $panel -Pattern 'DEVRIYE-SIL|Test-Deletable|_silinenler' -Quiet))
 
 Clear-Tmp
 if ($fail) { Write-Host "$fail test düştü" -ForegroundColor Red; exit 1 } else { Write-Host 'hepsi geçti' }
