@@ -36,12 +36,15 @@ Check 'yer ölçümü' ((Get-TreeBytes "$t\work") -gt 0)
 $pr = "$t\patrol"
 foreach ($d in '2026-01-01_0100', '2026-01-02_0100', '2026-01-03_0100', '2026-01-04_0100') { New-Item -ItemType Directory "$pr\$d\A\onceki", "$pr\$d\B" | Out-Null; 'b' | Out-File "$pr\$d\SABAH-BRIEFING.md" }
 cmd /c mklink /J "$pr\2026-01-01_0100\A\onceki\j" "$t\target" | Out-Null
+'işlendi' | Out-File "$pr\2026-01-01_0100\A\DEVRIYE-RAPOR.md"; New-Item -ItemType Directory "$pr\2026-01-02_0100\A\calisma" | Out-Null; 'bekliyor' | Out-File "$pr\2026-01-02_0100\A\calisma\DEVRIYE-RAPOR.md"
 Remove-OldPatrols 'A' "$pr\2026-01-04_0100" $pr
 Check 'temizlik: en yeni eski kayıt kalır' (Test-Path "$pr\2026-01-03_0100\A")
 Check 'temizlik: daha eskiler silinir' (-not (Test-Path "$pr\2026-01-02_0100\A") -and -not (Test-Path "$pr\2026-01-01_0100\A"))
 Check 'temizlik: yeni koşu kalır' (Test-Path "$pr\2026-01-04_0100\A")
 Check 'temizlik: başka proje kalır' (Test-Path "$pr\2026-01-01_0100\B")
 Check 'temizlik: briefing kalır' (Test-Path "$pr\2026-01-01_0100\SABAH-BRIEFING.md")
+Check 'temizlik: işlenen raporu kalır' ((Get-Content "$pr\2026-01-01_0100\A-DEVRIYE-RAPOR.md") -eq 'işlendi')
+Check 'temizlik: işlenmeyen raporu kalır' ((Get-Content "$pr\2026-01-02_0100\A-DEVRIYE-RAPOR.md") -eq 'bekliyor')
 Check 'temizlik: junction hedefi duruyor' (Test-Path "$t\target\sub\a.txt")
 
 # devriye kancası: exit 2 = engellendi

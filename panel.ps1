@@ -8,7 +8,8 @@
 # panel.ps1 -Guard -> devriyedeki Claude'un PreToolUse kancası: silmeyi ve çalışma klasörü dışına yazmayı engeller
 # panel.ps1 -View [-Open <dosya>] [-Proj <proje>] -> oynatıcı: projelerde üretilen görsel/video/PDF'ler tek pencerede
 # panel.ps1 -ViewHook -> Claude'un Stop kancası: cevapta adı geçen görsel/video/PDF'leri oynatıcıda açar
-param([switch]$NoUI, [switch]$Install, [switch]$Settings, [switch]$Tray, [switch]$Patrol, [switch]$Guard, [switch]$View, [switch]$ViewHost, [switch]$ViewHook, [string]$Open, [string]$Proj, [string]$Transcript, [string]$Cwd)
+# panel.ps1 -IdeasHost -> Fikirler (fikir defteri) sayfasının yerel sunucusu; panelin Fikirler düğmesi başlatır
+param([switch]$NoUI, [switch]$Install, [switch]$Settings, [switch]$Tray, [switch]$Patrol, [switch]$Guard, [switch]$View, [switch]$ViewHost, [switch]$ViewHook, [switch]$IdeasHost, [string]$Open, [string]$Proj, [string]$Transcript, [string]$Cwd)
 
 # Claude'un son cevabında (son kullanıcı mesajından beri) geçen ve var olan medya dosyaları, geçiş sırasıyla
 $mediaRx = 'png|jpe?g|gif|webp|bmp|svg|avif|mp4|webm|mov|m4v|mkv|ogv|mp3|wav|m4a|ogg|flac|aac|pdf'
@@ -179,7 +180,7 @@ $L = @{
     addFirst = '+  İlk projeni ekle'; createNew = 'Sıfırdan yeni proje'; ok = 'Tamam'; cancel = 'İptal'
     test = 'Test'; noTest = 'Çalışan localhost sunucusu ya da .html dosyası bulunamadı. Önce sunucuyu başlat (ör. npm run dev).'
     mAlt = 'Sekmeye taşı'; accName = 'Sekme adı:'; acc = 'Sekme {0}'; tabTip = 'Sağ tık: ad ve Claude hesabı  ·  Projeyi buraya sürükle: taşı'
-    newTab = 'Yeni sekme (varsayılan Claude hesabıyla; sağ tıkla değiştirilebilir)'; tabAcc = 'Claude hesabı'
+    newTab = 'Yeni sekme (varsayılan Claude hesabıyla; sağ tıkla değiştirilebilir)'; tabAcc = 'Claude hesabı'; allAccTip = 'Tüm sekmelerin Claude hesabı (hepsine uygulanır)'
     accMain = 'Varsayılan hesap  (~\.claude)'; accSep = 'Ayrı hesap  (~\.claude-{0})'; accNew = 'Yeni ayrı hesap (ilk açılışta giriş ister)'; more = 'Diğer seçenekler'
     tabsCap = 'SEKMELER'; newTabS = 'Yeni sekme'; search = 'Proje ara…   (Ctrl+K)'; openAll = 'Tümünü aç'; openAllAsk = '{0} proje birden açılsın mı?'
     sortNames = 'Elle|Son açılan|Ad'; ago = 'şimdi|{0} dk|{0} sa|{0} g|{0} hf'; results = 'Arama sonuçları'
@@ -195,6 +196,7 @@ $L = @{
     keys = "Ctrl+K|Proje ara (tüm sekmelerde)`nEnter  ·  Shift+Enter|Aç  ·  son konuşmaya devam et`nCtrl+Shift+Enter|Listedekilerin hepsini aç`nF2|Yeniden adlandır`nCtrl+P|Sabitle`nAlt+↑ / Alt+↓|Sırayı değiştir`nCtrl+Tab  ·  Ctrl+1…9|Sekme değiştir`nCtrl+T  ·  Ctrl+N  ·  Ctrl+O|Yeni sekme  ·  yeni proje  ·  klasör ekle`nCtrl+Alt+Space|Paneli her yerden aç"
     prio = 'Devriye önceliği (devriye yüksekten başlar)'; prioNames = 'Odaklan|Yüksek|Orta|Düşük|Çalıştırma'; patrol = 'Devriye modu'; patrolOff = 'Devriye: kapalı'; patrolOn = 'Devriye açık · {0}'; patrolStopping = 'Durduruluyor…'; patrolDesc = 'Gece tüm projeleri sırayla gözetimsiz çalıştırır, sabah rapor verir. Tıkla: aç / kapat · Sağ tık: son rapor'
     patrolStopAsk = "Devriye durdurulsun mu?`n`nŞu an çalışan Claude kapatılır, o proje değiştirilmeden kalır. Sabah raporu yine yazılır."
+    cleanList = "# İş bitince silinecekler (Claunchpad)`n`nBu oturumda oluşturduğun ya da çalıştırdığın araçların bıraktığı geçici dosyaları iş bitince sil. Projenin dosyalarına, kullanıcının çıktılarına ve önbelleklere (node_modules, npm/pip önbelleği, Playwright tarayıcıları) dokunma. Silmeden önce yolun aşağıdakilerden birine uyduğunu ve hâlâ çalışan bir işin kullanmadığını kontrol et; emin değilsen kullanıcıya sor.`n`n- %TEMP%\remotion-webpack-bundle-* : Remotion bundle() her çalıştırmada public/ klasörünün kopyasını bırakır (her biri ~1 GB; 06.12.2026'da 89 tane, 69 GB birikti). Render betiğine, iş bitince fs.rmSync(serveUrl, { recursive: true, force: true }) ekle.`n- %TEMP%\wsl-crashes\*.dmp : WSL çökme dökümleri (her biri GB'larca).`n- %TEMP%\playwright*, %TEMP%\puppeteer_dev_* : test tarayıcısı profilleri.`n- Kendi açtığın geçici render, kare ve ses klasörleri ile *.tmp dosyaları.`n- Arka planda bıraktığın geliştirme sunucularını, tarayıcıları ve izleme süreçlerini kapat.`n`nYeni bir sızıntı fark edersen bu listeye ekle: {0}`n"
     pStopped = 'Devriye durduruldu'; pAllSpent = 'Tüm hesapların limiti doldu; kalan projeler atlandı'; pAccSw = 'Devriye {1} hesabıyla çalıştı (projenin hesabı {0})'; pIssues = 'Hatalar ve eksikler'
     p_f = 'ÖNCELİK: ODAK. Bu gecenin asıl projesi bu: en uzun süre sende. Planı ayrıntılandır ve uygula, build ve testleri geçir, hazır ve yarım kalmış işlerin hepsini sonuna kadar götür; bitince kalan iyileştirmelere geç. Proje yalnızca bir plan/md dosyasından ibaretse ona göre projeyi ayağa kaldır (iskelet + ilk çalışan sürüm).'
     p_h = 'ÖNCELİK: YÜKSEK. Zamanın bol: planı ayrıntılandır ve uygula; build, test ve hazır işleri sonuna kadar götür. Proje yalnızca bir plan/md dosyasından ibaretse ona göre projeyi ayağa kaldır (iskelet + ilk çalışan sürüm).'
@@ -213,6 +215,16 @@ $L = @{
     pVerify = "DEVRİYE KONTROLÜ. Bu klasör, {0} projesinin devriye sırasında değiştirilmiş kopyası; değişmemiş hali {1} klasöründe. İkisini karşılaştır (dosya listesi, git diff, önemli dosyalar). Veri kaybı, silinmiş ya da bozulmuş önemli dosya, çalışmayan kod/build, açığa çıkmış sır gibi bir sorun var mı bak; küçük sorunları bu klasörde düzelt. Soru sorma; bu klasör dışında hiçbir şeye yazma. Sonunda DEVRIYE-RAPOR.md dosyasının en altına kısa kontrol notunu ve tek başına şu satırlardan birini ekle: VERDICT: OK  ya da  VERDICT: REJECT - <neden>"
     trayShow = 'Claunchpad''i göster'; quit = 'Çıkış'; logoTip = 'Logo değiştir (tıkla ya da görsel sürükle)'; dirty = 'kaydedilmemiş değişiklik var'
     viewer = 'Oynatıcı'; viewTitle = 'Claunchpad Oynatıcı'; mView = 'Oynatıcıda aç'; viewTip = 'Projelerde üretilen görsel, video ve PDF''ler tek yerde, en yenisi üstte'
+    ideas = 'Fikirler'; ideasTip = 'Instagram ve X yer imlerinden çıkan fikir notları'; ideasTitle = 'Fikir Defteri'; ideasPrompt = 'Bookmarkları topla ve işle'
+    i_search = 'Ara: başlık, özet, not, yazar, etiket   (/)'; i_sorts = 'Son kaydedilen üstte|Yayın: yeniden eskiye|Yayın: eskiden yeniye|Karara göre'
+    i_count = '{0} / {1} fikir'; i_wait = '{0} kayıt işlenmeyi bekliyor'; i_collect = 'Topla ve işle'; i_folder = 'Klasör'; i_clear = 'Filtreleri temizle'
+    i_gStatus = 'Durum'; i_gPl = 'Platform'; i_gVerdict = 'Karar'; i_gTopic = 'Konu'; i_gKind = 'Tür'; i_gProj = 'Proje'; i_gTags = 'Etiketler (hepsi)'
+    i_sNames = 'Yeni|Gönderildi|Yapıldı|Vazgeçildi'; i_vNames = 'Uygula|Dene|İzle|Atla'
+    i_saved = 'Kaydettin'; i_savedHow = '{0}. sırada · {1} toplandı'; i_after = '{0} sonrası'; i_posted = 'Yayınlandı'; i_noted = 'Not yazıldı'; i_old = 'eski'
+    i_savedTip = 'Instagram ve X kaydetme tarihini vermiyor. Sıra kesin; tarih tahmin: listede altında kalan (daha önce kaydettiğin) gönderilerin en yenisinin tarihi.'
+    i_post = 'Gönderiyi aç'; i_reveal = 'Klasörde göster'; i_send = 'Gönder'; i_other = 'Başka proje…'; i_sent = 'Gönderildi: {0}'; i_fit = 'Uygun projeler'
+    i_target = 'Gönderildi'; i_none = 'Bu filtrelerle fikir yok'; i_empty = 'Henüz not yok. “Topla ve işle” ile başla.'; i_lost = 'Bağlantı koptu: Fikirler''i panelden yeniden aç.'
+    i_err = 'Hata: {0}'; i_keys = '↑↓ gez · / ara · Enter gönderiyi aç · Esc temizle'
     v_all = 'Tümü'; v_img = 'Görsel'; v_vid = 'Video'; v_aud = 'Ses'; v_allProj = 'Tüm projeler'; v_reveal = 'Klasörde göster'; v_pick = 'Soldan bir dosya seç'; v_play = 'Oynat'
     v_empty = 'Henüz bir şey yok. Claude projelerinde görsel, video ya da PDF ürettiğinde burada kendiliğinden belirir.'; v_lost = 'Oynatıcı kapandı. Panelden Oynatıcı düğmesiyle yeniden aç.'
     v_desk = 'Masaüstü'; v_dl = 'İndirilenler'; v_sent = 'Gönderilen'; v_newB = 'YENİ'; v_zin = 'Yakınlaştır'; v_zout = 'Uzaklaştır'; v_fit = 'Sığdır'; v_open = 'Uygulamada aç'; v_search = 'Dosya adı ara'; v_noMatch = 'Bu süzgece uyan dosya yok.' }
@@ -233,7 +245,7 @@ $L = @{
     addFirst = '+  Add your first project'; createNew = 'Start a new project'; ok = 'OK'; cancel = 'Cancel'
     test = 'Test'; noTest = 'No running localhost server or .html file found. Start the server first (e.g. npm run dev).'
     mAlt = 'Move to tab'; accName = 'Tab name:'; acc = 'Tab {0}'; tabTip = 'Right-click: name and Claude account  ·  Drop a project here: move'
-    newTab = 'New tab (uses the default Claude account; right-click to change)'; tabAcc = 'Claude account'
+    newTab = 'New tab (uses the default Claude account; right-click to change)'; tabAcc = 'Claude account'; allAccTip = 'Claude account for every tab (applies to all)'
     accMain = 'Default account  (~\.claude)'; accSep = 'Separate account  (~\.claude-{0})'; accNew = 'New separate account (asks you to log in on first use)'; more = 'More options'
     tabsCap = 'TABS'; newTabS = 'New tab'; search = 'Search projects…   (Ctrl+K)'; openAll = 'Open all'; openAllAsk = 'Open {0} projects at once?'
     sortNames = 'Manual|Recent|Name'; ago = 'now|{0}m|{0}h|{0}d|{0}w'; results = 'Search results'
@@ -249,6 +261,7 @@ $L = @{
     keys = "Ctrl+K|Search projects (all tabs)`nEnter  ·  Shift+Enter|Open  ·  continue last conversation`nCtrl+Shift+Enter|Open everything in the list`nF2|Rename`nCtrl+P|Pin`nAlt+↑ / Alt+↓|Reorder`nCtrl+Tab  ·  Ctrl+1…9|Switch tab`nCtrl+T  ·  Ctrl+N  ·  Ctrl+O|New tab  ·  new project  ·  add folder`nCtrl+Alt+Space|Open the panel from anywhere"
     prio = 'Patrol priority (the patrol starts with high)'; prioNames = 'Focus|High|Medium|Low|Skip'; patrol = 'Patrol mode'; patrolOff = 'Patrol: off'; patrolOn = 'Patrol on · {0}'; patrolStopping = 'Stopping…'; patrolDesc = 'Runs every project unattended overnight and leaves a morning briefing. Click: on / off · Right-click: last report'
     patrolStopAsk = "Stop the patrol?`n`nThe running Claude is closed and that project stays unchanged. The morning briefing is still written."
+    cleanList = "# Delete when the work is done (Claunchpad)`n`nWhen the work is done, delete the temporary files this session or the tools you ran left behind. Do not touch the project's files, the user's outputs or caches (node_modules, npm/pip caches, Playwright browsers). Before deleting, check that the path matches one below and that no running job still uses it; if unsure, ask the user.`n`n- %TEMP%\remotion-webpack-bundle-* : Remotion bundle() leaves a copy of public/ on every run (~1 GB each; 89 of them, 69 GB, piled up on 2026-12-06). Add fs.rmSync(serveUrl, { recursive: true, force: true }) to the render script once it is done.`n- %TEMP%\wsl-crashes\*.dmp : WSL crash dumps (GBs each).`n- %TEMP%\playwright*, %TEMP%\puppeteer_dev_* : test browser profiles.`n- Temporary render, frame and audio folders you made, and *.tmp files.`n- Close dev servers, browsers and watchers you left running in the background.`n`nIf you notice a new leak, add it to this list: {0}`n"
     pStopped = 'Patrol stopped'; pAllSpent = 'Every account hit its limit; remaining projects were skipped'; pAccSw = 'Patrol ran on {1} (the project''s account is {0})'; pIssues = 'Errors and gaps'
     p_f = 'PRIORITY: FOCUS. This is tonight''s main project and gets the most time. Detail the plan and execute it, get builds and tests passing, finish all ready and half-done work; then move on to remaining improvements. If the project is only a plan/md file, stand the project up from it (skeleton + first working version).'
     p_h = 'PRIORITY: HIGH. You have plenty of time: detail the plan and execute it; take builds, tests and ready work all the way. If the project is only a plan/md file, stand the project up from it (skeleton + first working version).'
@@ -267,6 +280,16 @@ $L = @{
     pVerify = "PATROL CHECK. This folder is a copy of the project {0} changed during the patrol; the unchanged version is in {1}. Compare them (file list, git diff, key files). Look for data loss, deleted or corrupted important files, broken code/build, exposed secrets; fix small issues in this folder. Ask no questions; write nothing outside this folder. Finally append a short check note to the bottom of DEVRIYE-RAPOR.md and, on its own line, one of: VERDICT: OK  or  VERDICT: REJECT - <reason>"
     trayShow = 'Show Claunchpad'; quit = 'Quit'; logoTip = 'Change logo (click or drop an image)'; dirty = 'uncommitted changes'
     viewer = 'Viewer'; viewTitle = 'Claunchpad Viewer'; mView = 'Open in viewer'; viewTip = 'Images, videos and PDFs your projects produce, in one place, newest first'
+    ideas = 'Ideas'; ideasTip = 'Idea notes from your Instagram and X bookmarks'; ideasTitle = 'Idea Notebook'; ideasPrompt = 'Collect and process my bookmarks'
+    i_search = 'Search title, summary, note, author, tag   (/)'; i_sorts = 'Latest saved first|Posted: newest first|Posted: oldest first|By verdict'
+    i_count = '{0} of {1} ideas'; i_wait = '{0} saved posts waiting'; i_collect = 'Collect and process'; i_folder = 'Folder'; i_clear = 'Clear filters'
+    i_gStatus = 'Status'; i_gPl = 'Platform'; i_gVerdict = 'Verdict'; i_gTopic = 'Topic'; i_gKind = 'Kind'; i_gProj = 'Project'; i_gTags = 'Tags (all of)'
+    i_sNames = 'New|Sent|Done|Dropped'; i_vNames = 'Apply|Try|Watch|Skip'
+    i_saved = 'You saved'; i_savedHow = '#{0} · collected {1}'; i_after = 'after {0}'; i_posted = 'Posted'; i_noted = 'Note written'; i_old = 'old'
+    i_savedTip = 'Instagram and X do not give the save date. The order is exact; the date is an estimate: the newest post below it in the list (saved earlier).'
+    i_post = 'Open post'; i_reveal = 'Show in folder'; i_send = 'Send'; i_other = 'Other project…'; i_sent = 'Sent: {0}'; i_fit = 'Fits'
+    i_target = 'Sent'; i_none = 'No ideas match these filters'; i_empty = 'No notes yet. Start with “Collect and process”.'; i_lost = 'Connection lost: reopen Ideas from the panel.'
+    i_err = 'Error: {0}'; i_keys = '↑↓ move · / search · Enter open post · Esc clear'
     v_all = 'All'; v_img = 'Images'; v_vid = 'Video'; v_aud = 'Audio'; v_allProj = 'All projects'; v_reveal = 'Show in folder'; v_pick = 'Pick a file on the left'; v_play = 'Play'
     v_empty = 'Nothing yet. When Claude makes an image, video or PDF in your projects, it shows up here by itself.'; v_lost = 'The viewer has closed. Reopen it with the Viewer button in the panel.'
     v_desk = 'Desktop'; v_dl = 'Downloads'; v_sent = 'Sent'; v_newB = 'NEW'; v_zin = 'Zoom in'; v_zout = 'Zoom out'; v_fit = 'Fit to window'; v_open = 'Open in app'; v_search = 'Search file names'; v_noMatch = 'No files match this filter.' }
@@ -443,7 +466,14 @@ function Get-ClaudeCmd([string]$name, [int]$acc, [int]$tab, [string]$flags) {
     $ln = Get-Launch $name
     $envs = foreach ($kv in $ln.Env -split '\r?\n') { if ($kv -match '^\s*([A-Za-z_]\w*)\s*=(.*)$') { "`$env:$($Matches[1])='$($Matches[2].Trim() -replace '"', '' -replace "'", "''")'; " } }
     # komut "-Command `"...`"" içinde gider: çift tırnak kırar
-    ("`$host.UI.RawUI.WindowTitle='$name'; $(Get-EnvPrefix $acc $tab)$(-join $envs)claude $flags $($ln.Args -replace '"', "'")").TrimEnd()
+    ("`$host.UI.RawUI.WindowTitle='$name'; $(Get-EnvPrefix $acc $tab)$(-join $envs)claude $flags --append-system-prompt-file '$((Get-CleanList) -replace "'", "''")' $($ln.Args -replace '"', "'")").TrimEnd()
+}
+# her terminaldeki Claude'un bildiği "iş bitince silinecekler" listesi (06.12: Remotion paketleri %TEMP%'te 69 GB birikti).
+# yoksa varsayılanla yazılır; kullanıcı ya da Claude ekledikçe panel üzerine yazmaz
+function Get-CleanList {
+    $p = Join-Path $PSScriptRoot 'temizlik.md'
+    if (-not (Test-Path -LiteralPath $p)) { [IO.File]::WriteAllText($p, $L.cleanList.Replace('{0}', $p), (New-Object Text.UTF8Encoding $false)) }
+    $p
 }
 
 # CLAUDE_CODE_DISABLE_TERMINAL_TITLE: claude terminal başlığını değiştirmesin, sekme proje adıyla kalsın
@@ -569,6 +599,77 @@ function Start-Claudes($items) {
         }
     }
     if ($parts) { Start-Process wt.exe -ArgumentList ('-w 0 ' + ($parts -join ' ; ')) }
+}
+
+# ---------- fikir defteri: Instagram/X yer imlerinden Claude'un yazdığı notlar (akış: fikir-defteri\CLAUDE.md) ----------
+$ideaDir = Join-Path $PSScriptRoot 'fikir-defteri'
+function Get-Ideas {
+    foreach ($p in Get-ChildItem -LiteralPath (Join-Path $ideaDir 'notlar') -Filter *.md -ErrorAction SilentlyContinue) {
+        $t = [IO.File]::ReadAllText($p.FullName); $h = @{}
+        if ($t -match '(?s)^﻿?---\r?\n(.*?)\r?\n---') { foreach ($ln in $Matches[1] -split '\r?\n') { if ($ln -match '^(\w+):\s*(.*)$') { $h[$Matches[1]] = $Matches[2].Trim() -replace '^"(.*)"$|^''(.*)''$', '$1$2' } } }   # YAML tırnağı varsa at
+        [pscustomobject]@{ Path = $p.FullName; Title = $(if ($h.baslik) { $h.baslik } else { $p.BaseName }); Summary = $h.ozet; Verdict = $(if ($h.ozet -match '\s—\s*(\w+)\s*$') { $Matches[1] } else { $null }); Platform = $h.platform; Kind = $h.tur
+                           Status = $(if ($h.durum) { $h.durum } else { 'yeni' }); Target = $h.hedef_proje; Fit = ($h.uygun_projeler -replace '^\[|\]$', ''); Date = $p.LastWriteTime
+                           Id = $p.BaseName; Author = $h.yazar; Source = $h.kaynak; Topic = $h.konu; Tags = ($h.etiketler -replace '^\[|\]$', ''); Noted = $h.tarih
+                           Body = ($t -replace '(?s)^﻿?---\r?\n.*?\r?\n---[ \t]*\r?\n', '').Trim() }
+    }
+}
+# notu projenin "from bookmarked ideas" klasörüne kopyalar; defterdeki notta durum/hedef_proje güncellenir.
+# Tarz klasörü notun yanına kopyalanır; kurulum (indirilen repolar, büyük) kopyalanmaz, projeden açılsın diye tam yola çevrilir
+function Send-Idea($idea, $it) {
+    $dst = Join-Path $it.Dir 'from bookmarked ideas'; $null = New-Item -ItemType Directory -Force $dst
+    $name = ($idea.Title -replace '[\\/:*?"<>|]', '' -replace '\s+', ' ').Trim(); if (-not $name) { $name = [IO.Path]::GetFileNameWithoutExtension($idea.Path) }
+    $t = [IO.File]::ReadAllText($idea.Path) -replace '(?m)^durum:.*$', 'durum: gonderildi' -replace '(?m)^hedef_proje:.*$', "hedef_proje: $($it.Name.Replace('$', '$$'))"
+    $pt = $t
+    foreach ($m in [regex]::Matches($t, '(?m)^- Tarz klasörü:\s*tarzlar/([^/\r\n]+)/?[ \t]*(?=\r?$)')) {   # notlar CRLF de olabilir
+        $src = Join-Path $ideaDir "tarzlar\$($m.Groups[1].Value)"; if (-not (Test-Path -LiteralPath $src)) { continue }
+        $to = Join-Path $dst "tarz - $($m.Groups[1].Value)"; $null = New-Item -ItemType Directory -Force $to
+        Copy-Item -Path (Join-Path ([WildcardPattern]::Escape($src)) '*') -Destination $to -Recurse -Force
+        $pt = $pt.Replace($m.Value, "- Tarz klasörü: tarz - $($m.Groups[1].Value)/ (STIL.md, ref/)")
+    }
+    $k = (Join-Path $ideaDir 'kurulum').Replace('$', '$$')
+    $pt = [regex]::Replace($pt, '(?m)^- Kurulum:\s*kurulum/([^\r\n]*?)[ \t]*(?=\r?$)', "- Kurulum: $k\`$1 (deneme komutları: $k\_repo-rehberi.md, _skill-rehberi.md)")
+    $out = Join-Path $dst "$name.md"; $enc = New-Object Text.UTF8Encoding $false
+    [IO.File]::WriteAllText($out, $pt, $enc); [IO.File]::WriteAllText($idea.Path, $t, $enc); $out
+}
+function Set-IdeaStatus($idea, [string]$s) {
+    if ($s -notin 'yeni', 'gonderildi', 'yapildi', 'vazgecildi') { throw "durum: $s" }
+    $t = [IO.File]::ReadAllText($idea.Path); if ($t -notmatch '(?m)^durum:') { throw "durum: yok ($($idea.Path))" }
+    [IO.File]::WriteAllText($idea.Path, ($t -replace '(?m)^durum:[^\r\n]*', "durum: $s"), (New-Object Text.UTF8Encoding $false))
+}
+# yer imi sırası ve tarihleri, yeni\*.json ham kayıtlarından. Platformlar kaydetme tarihini vermiyor: elde sıra (sira: 0 = en son
+# kaydedilen) ve toplama zamanı var. Bir toplama = dosyaları 5 dakikadan az arayla yazılmış kayıtlar. Tahmini kaydetme tarihi
+# (After): aynı toplamada altında kalan, yani daha önce kaydedilmiş gönderilerin en yeni yayın tarihi; ondan önce kaydedilmiş olamaz
+$ideaSaves = @{ Key = ''; Map = @{} }
+function Get-IdeaSaves {
+    $fs = @(Get-ChildItem -LiteralPath (Join-Path $ideaDir 'yeni') -Filter *.json -ErrorAction SilentlyContinue | Sort-Object LastWriteTime)
+    $key = "$($fs.Count)|$(if ($fs) { $fs[-1].LastWriteTime.Ticks })"; if ($script:ideaSaves.Key -eq $key) { return $script:ideaSaves.Map }
+    $run = 0; $prev = $null; $grp = @{}
+    foreach ($f in $fs) {
+        if ($prev -and ($f.LastWriteTime - $prev).TotalMinutes -gt 5) { $run++ }; $prev = $f.LastWriteTime
+        $t = [IO.File]::ReadAllText($f.FullName); $pl, $id = $f.BaseName -split '-', 2
+        $posted = if ($pl -eq 'x' -and $id -match '^\d{1,19}$') { ([long]$id -shr 22) + 1288834974657 } elseif ($t -match '"posted":\s*(\d+)') { [long]$Matches[1] * 1000 } else { $null }   # X kimliğinde zaman var; else: boş if JSON'da {} olur
+        $r = [pscustomobject]@{ Key = $f.BaseName; Run = $run; Sira = $(if ($t -match '"sira":\s*(\d+)') { [int]$Matches[1] } else { 0 }); Posted = $posted; After = $null; AfterL = 0L; Rank = 0
+                                Collected = ([DateTimeOffset]$f.LastWriteTime).ToUnixTimeMilliseconds() }
+        $g = "$run|$pl"; if (-not $grp[$g]) { $grp[$g] = New-Object Collections.ArrayList }; [void]$grp[$g].Add($r)
+    }
+    foreach ($g in $grp.Values) { $m = $null; foreach ($r in $g | Sort-Object Sira -Descending) { if ($r.Posted -gt $m) { $m = $r.Posted }; $r.After = $m; $r.AfterL = [long]$m } }
+    # tek sıra: tahmini tarihe göre (bir toplamanın içinde After sira ile birlikte azalır, sıra korunur); farklı toplamalar ve platformlar araya girer
+    $i = 0; $h = @{}; foreach ($r in $grp.Values | ForEach-Object { $_ } | Sort-Object @{ e = 'AfterL'; Descending = $true }, @{ e = 'Run'; Descending = $true }, Sira) { $r.Rank = --$i; $h[$r.Key] = $r }
+    $script:ideaSaves = @{ Key = $key; Map = $h }; $h
+}
+# Fikirler sayfasının verisi (JSON): notlar + yer imi tarihleri + medya dosya adları + projeler
+function Get-IdeaData {
+    $sv = Get-IdeaSaves
+    $ideas = foreach ($x in Get-Ideas) { $s = $sv[$x.Id]
+        [ordered]@{ id = $x.Id; title = $x.Title; summary = ($x.Summary -replace '\s—\s*\w+\s*$', ''); verdict = $x.Verdict; pl = $(if ($x.Platform) { $x.Platform } else { ($x.Id -split '-')[0] })
+            kind = $x.Kind; topic = $x.Topic; status = $x.Status; target = $x.Target; author = $x.Author; src = $x.Source; noted = $x.Noted; body = $x.Body
+            fit = @($x.Fit -split '\s*,\s*' | Where-Object { $_ }); tags = @($x.Tags -split '\s*,\s*' | Where-Object { $_ })
+            media = @($(if ([IO.Directory]::Exists(($md = Join-Path $ideaDir "medya\$($x.Id)"))) { [IO.Directory]::GetFiles($md) | ForEach-Object { [IO.Path]::GetFileName($_) } | Where-Object { $_ -match '^[\w-]+\.(jpe?g|png|webp|gif)$' } | Sort-Object }))
+            posted = $s.Posted; after = $s.After; sira = $s.Sira; collected = $s.Collected; bm = $(if ($s) { $s.Rank } else { -1e9 }) }   # bm büyük = daha son kaydedilen
+    }
+    $done = @{}; foreach ($d in 'notlar', 'atlanan') { foreach ($f in Get-ChildItem -LiteralPath (Join-Path $ideaDir $d) -File -ErrorAction SilentlyContinue) { $done[$f.BaseName] = 1 } }
+    $wait = @($sv.Keys | Where-Object { -not $done[$_] }).Count
+    ConvertTo-Json -Depth 4 -Compress @{ ideas = @($ideas); projects = @(Get-Items | Where-Object Exists | ForEach-Object Name); wait = $wait }
 }
 
 # yeniden adlandır: önce yeni kısayol, sonra eskisini sil; logo, ayarlar, sabitleme ve sıra yeni ada taşınır
@@ -804,16 +905,22 @@ function Get-PrevPatrols([string]$name, [string]$safe, [string]$run) {
         $b = [string](Get-Content -LiteralPath (Join-Path $_.FullName 'SABAH-BRIEFING.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
         $m = [regex]::Match($b, "(?m)^## $([regex]::Escape($name))\r?\n\*\*(.+?)\*\*")
         $r = Join-Path $_.FullName "$safe\DEVRIYE-RAPOR.md"   # işlenmişse calisma silinir, rapor buraya alınır
-        if (-not (Test-Path -LiteralPath $r)) { $r = Join-Path $_.FullName "$safe\calisma\DEVRIYE-RAPOR.md" }; $hasR = Test-Path -LiteralPath $r
+        if (-not (Test-Path -LiteralPath $r)) { $r = Join-Path $_.FullName "$safe\calisma\DEVRIYE-RAPOR.md" }
+        if (-not (Test-Path -LiteralPath $r)) { $r = Join-Path $_.FullName "$safe-DEVRIYE-RAPOR.md" }; $hasR = Test-Path -LiteralPath $r   # eski kayıt temizlenmişse (Remove-OldPatrols)
         if ($m.Success -or $hasR) { "$($_.Name): $(if ($m.Success) { $m.Groups[1].Value } else { '?' })$(if ($hasR) { " ($r)" })" } }
 }
 # projenin eski devriye kayıtlarından yalnızca en yeni ($patrolKeep - 1) tanesi kalır; yeni açılanla birlikte $patrolKeep olur (kullanıcı kararı, 01.12).
 # yalnızca devriye klasöründeki <tarih>\<proje> alt klasörü silinir; proje, briefing ve SORUNLAR.md'ye dokunulmaz.
+# o gecenin raporu kalır (kullanıcı kararı, 07.12): DEVRIYE-RAPOR.md/SORUNLAR.md önce <tarih>\<proje>-<dosya> olarak dışarı alınır
 # rmdir junction'ın içine girmez (Remove-Item -Recurse PS 5.1'de girebilir)
 $patrolKeep = 2
 function Remove-OldPatrols([string]$safe, [string]$run, [string]$root = $patrolRoot) {
     Get-ChildItem -LiteralPath $root -Directory | Where-Object { $_.FullName -ne $run -and $_.Name -match '^\d{4}-\d\d-\d\d_\d{4}$' -and $safe -and (Test-Path -LiteralPath (Join-Path $_.FullName $safe)) } |
-        Sort-Object Name -Descending | Select-Object -Skip ($patrolKeep - 1) | ForEach-Object { cmd /c rmdir /s /q "$(Join-Path $_.FullName $safe)" }
+        Sort-Object Name -Descending | Select-Object -Skip ($patrolKeep - 1) | ForEach-Object { $d = Join-Path $_.FullName $safe
+            # işlenmişse rapor <proje>\ altında, işlenmemişse <proje>\calisma\ altında
+            foreach ($o in $patrolOut) { $r = @("$d\$o", "$d\calisma\$o") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+                if ($r) { Copy-Item -LiteralPath $r (Join-Path $_.FullName "$safe-$o") -Force } }
+            cmd /c rmdir /s /q "$d" }
 }
 function Add-Issue([string]$name, [string]$text) {
     [IO.File]::AppendAllText((Join-Path $patrolRoot 'SORUNLAR.md'), "`r`n## $(Get-Date -Format 'yyyy-MM-dd HH:mm') · $name`r`n$($text.Trim())`r`n", (New-Object Text.UTF8Encoding $false))
@@ -1184,12 +1291,12 @@ function Get-ViewerRoots {
     $dl = $shellApp.NameSpace('shell:Downloads').Self.Path
     @(Get-Items | Where-Object Exists | ForEach-Object { "$($_.Name)`t$($_.Dir)`t6" }) + "*desk`t$desk`t2" + $(if ($dl) { "*dl`t$dl`t1" })
 }
-function Open-ViewerWindow([string]$url) {
+function Open-ViewerWindow([string]$url, [string]$size = '--window-size=1320,860') {
     # Edge ya da Chrome: ikisi de adres çubuksuz uygulama penceresi (--app) açar; yoksa varsayılan tarayıcı
     $br = foreach ($exe in 'msedge.exe', 'chrome.exe') { foreach ($k in 'HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\WOW6432Node', 'HKCU:\SOFTWARE') {
         (Get-ItemProperty "$k\Microsoft\Windows\CurrentVersion\App Paths\$exe" -ErrorAction SilentlyContinue).'(default)' } }
     $br = @($br) + "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" | Where-Object { $_ -and (Test-Path -LiteralPath $_.Trim('"')) } | Select-Object -First 1
-    if ($br) { Start-Process $br.Trim('"') "--app=$url --window-size=1320,860" } else { Start-Process $url }
+    if ($br) { Start-Process $br.Trim('"') "--app=$url $size" } else { Start-Process $url }
 }
 # çalışan oynatıcı varsa ona gönderir ve öne getirir, yoksa gizli bir oynatıcı süreci başlatır
 function Open-Viewer([string]$open, [string]$proj) {
@@ -1233,6 +1340,282 @@ function Start-ViewerHost([string]$open, [string]$proj) {
     while (([DateTime]::Now - [ClViewer]::Last).TotalMinutes -lt 10) { Start-Sleep -Seconds 30; [ClViewer]::SetRoots([string[]](Get-ViewerRoots)) }
 }
 
+# ---------- Fikirler: geniş ekran fikir defteri ----------
+# Oynatıcı gibi: gizli süreç (-IdeasHost) yerel http sunucusu, Edge/Chrome uygulama penceresi arayüz. Sunucu PowerShell'de
+# (tek iş parçacığı): gönderme/durum işleri Send-Idea ve Set-IdeaStatus ile, panelle aynı kod. 10 dk istek gelmezse kapanır
+$ideasHtml = @'
+<!DOCTYPE html><html lang="__LANG__"><head><meta charset="utf-8"><title>__WIN__</title><link rel="icon" href="__ICON__">
+<style>
+:root{--bg:#1b1b1a;--side:#222221;--line:#353532;--fg:#eceae4;--mut:#9d9b94;--acc:#d97757;--sel:#34302b}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px "Segoe UI",system-ui,sans-serif}
+body{display:grid;grid-template:auto auto 1fr/250px minmax(400px,1fr) minmax(480px,1.2fr);height:100vh;overflow:hidden}
+header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--side)}
+h1{font-size:16px;margin:0 6px 0 0;font-weight:600;white-space:nowrap}
+#q{flex:1;max-width:560px}.cnt{color:var(--mut);font-size:12.5px;white-space:nowrap}.sp{flex:1}
+input,select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:7px 10px;font:inherit}
+button{font:inherit;color:var(--fg);cursor:pointer;background:none;border:1px solid var(--line);border-radius:6px;padding:6px 12px;display:inline-flex;align-items:center;gap:6px}
+button:hover{border-color:var(--acc)}button.pri{background:var(--acc);border-color:var(--acc);color:#fff}button:disabled{opacity:.45;cursor:default}
+#lost{grid-column:1/-1;background:#7a2e1f;color:#fff;padding:8px 16px;font-size:13px}
+aside{overflow:auto;border-right:1px solid var(--line);padding:6px 12px 24px;background:var(--side)}
+aside h2{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin:16px 4px 6px;font-weight:600}
+.f{width:100%;border:0;border-radius:6px;padding:4px 8px;text-align:left;font-size:13px}
+.f:hover{background:#ffffff0d}.f.on{background:var(--sel);box-shadow:inset 0 0 0 1px #d9775799}.f.zero{opacity:.4}
+.f .n,.tag .n{margin-left:auto;color:var(--mut);font-size:11.5px;font-variant-numeric:tabular-nums}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}
+.tags{display:flex;flex-wrap:wrap;gap:5px;padding:0 4px}
+.tag{border-radius:999px;padding:2px 9px;font-size:12px;color:#c9c7c0}.tag .n{margin-left:2px}
+.tag.on{border-color:var(--acc);color:var(--fg);background:#d9775726}
+#clear{margin:12px 4px 0;font-size:12px;color:var(--mut)}
+#list{overflow:auto;padding:8px 10px}
+.row{display:flex;gap:12px;padding:10px;border-radius:10px;cursor:pointer;border:1px solid transparent}
+.row:hover{background:#ffffff08}.row.sel{background:var(--sel);border-color:#d9775788}
+.th{width:116px;height:78px;flex:none;border-radius:7px;background:#111;position:relative;overflow:hidden;display:grid;place-items:center}
+.th img{width:100%;height:100%;object-fit:cover}.th .pl{position:absolute;left:5px;top:5px}
+.mt{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px}
+.tt{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sm{color:#c9c7c0;font-size:12.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4}
+.ln{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:11.5px;color:var(--mut)}
+.chip{border-radius:4px;padding:1px 7px;font-size:11px;font-weight:600;white-space:nowrap;border:1px solid}
+.pi{width:18px;height:18px;border-radius:4px;flex:none}
+.pl{width:20px;height:20px;border-radius:5px;display:inline-grid;place-items:center;font-size:12px;font-weight:700;color:#fff;flex:none}
+.pl.x{background:#000;border:1px solid #555}.pl.instagram{background:linear-gradient(45deg,#f9a825,#e91e63 55%,#7b1fa2)}
+.old{color:#e0a96d}.ok{color:#34d399}
+.msg{color:var(--mut);text-align:center;padding:60px 20px;line-height:1.6}
+#det{overflow:auto;border-left:1px solid var(--line)}
+.gal{background:#111;border-bottom:1px solid var(--line)}
+.big{height:min(46vh,520px);display:flex;justify-content:center;align-items:center;overflow:hidden;cursor:zoom-in}.big img{max-width:100%;max-height:min(46vh,520px);object-fit:contain}
+.strip{display:flex;gap:6px;padding:8px;overflow-x:auto}.strip img{height:54px;border-radius:4px;cursor:pointer;opacity:.55;border:2px solid transparent}
+.strip img.on{opacity:1;border-color:var(--acc)}
+.db{padding:18px 24px 40px;max-width:900px}
+.db h2{font-size:22px;margin:8px 0 6px;line-height:1.3}.db .sum{font-size:15px;color:#d6d4cd;margin:0 0 12px;line-height:1.5}
+.dates{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
+.dates div{border:1px solid var(--line);border-radius:8px;padding:10px 12px}.dates b{display:block;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--mut);font-weight:600;margin-bottom:4px}
+.dates span{font-size:15px}.dates small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.box{border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.box>b{width:100%;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--mut);font-weight:600}
+.seg button{border-radius:0;margin-left:-1px}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
+.seg button.on{background:var(--sel);border-color:var(--acc)}.seg{display:flex}
+.md{line-height:1.6;color:#dcdad3}.md h3{font-size:15px;margin:22px 0 6px;color:var(--fg);border-bottom:1px solid var(--line);padding-bottom:4px}
+.md code{background:#2d2d2b;border-radius:4px;padding:1px 5px;font:12.5px Consolas,monospace}.md pre{background:#141413;border:1px solid var(--line);border-radius:6px;padding:10px;overflow:auto}
+.md pre code{background:none;padding:0}.md a,.db a{color:#e8a283}.md ul,.md ol{padding-left:22px}
+[hidden]{display:none!important}#lb{position:fixed;inset:0;background:#000e;display:grid;place-items:center;cursor:zoom-out;z-index:9}#lb img{max-width:96vw;max-height:96vh}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#2e2c29;border:1px solid var(--acc);border-radius:8px;padding:10px 16px;max-width:80vw;z-index:10}
+.keys{color:var(--mut);font-size:11.5px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+</style></head><body>
+<header><h1>__TITLE__</h1><input id="q" type="search" autocomplete="off"><select id="sort"></select><span class="cnt" id="cnt"></span><span class="sp"></span>
+<span class="keys" id="keys"></span><button id="folder"></button><button class="pri" id="collect"></button></header>
+<div id="lost" hidden></div>
+<aside id="facets"></aside><div id="list" role="listbox"><div class="msg">…</div></div><div id="det"></div>
+<div id="lb" hidden><img alt=""></div><div id="toast" hidden></div>
+<script>
+const T=__TEXT__,base=location.pathname,$=s=>document.querySelector(s),lang=document.documentElement.lang;
+const G=['status','pl','verdict','topic','kind','proj','tags'],GN={status:T.gStatus,pl:T.gPl,verdict:T.gVerdict,topic:T.gTopic,kind:T.gKind,proj:T.gProj,tags:T.gTags};
+const ST=['yeni','gonderildi','yapildi','vazgecildi'],SN=T.sNames.split('|'),VK=['uygula','dene','izle','atla'],VN=T.vNames.split('|');
+const COL={topic:{'ai-video':'#b48cf5','kodla-video':'#60a5fa','icerik':'#f472b6','cekim':'#fbbf24','uygulama':'#34d399','tasarim':'#fb923c','claude':'#d97757','diger':'#9ca3af'},
+  verdict:{uygula:'#34d399',dene:'#60a5fa',izle:'#fbbf24',atla:'#6b7280'},status:{yeni:'#d97757',gonderildi:'#60a5fa',yapildi:'#34d399',vazgecildi:'#6b7280'}};
+const hue=s=>{let h=0;for(const c of s)h=h*31+c.charCodeAt(0)|0;return`hsl(${Math.abs(h)%360} 50% 66%)`};
+const col=(g,v)=>(COL[g]||{})[v]||hue(v);
+const label=(g,v)=>g==='status'?SN[ST.indexOf(v)]??v:g==='verdict'?VN[VK.indexOf(v)]??v:g==='pl'?(v==='x'?'X':'Instagram'):String(v).replace(/-/g,' ');
+const vals=(x,g)=>g==='proj'?[...new Set([...x.fit,...(x.target?[x.target]:[])])]:g==='tags'?x.tags:[x[g]].filter(Boolean);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const pi=n=>`<img class="pi" src="${base}pi/${encodeURIComponent(n)}" alt="" title="${esc(n)}">`;
+const plI=p=>p==='x'?'<span class="pl x" title="X">𝕏</span>':'<span class="pl instagram" title="Instagram"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/></svg></span>';
+const chip=(g,v)=>`<span class="chip" style="color:${col(g,v)};border-color:${col(g,v)}55;background:${col(g,v)}14">${esc(label(g,v))}</span>`;
+const day=t=>new Date(t).toLocaleDateString(lang,{day:'numeric',month:'short',year:'numeric'});
+const rtf=new Intl.RelativeTimeFormat(lang,{numeric:'auto'});
+function ago(t){let s=(t-Date.now())/1000;for(const[u,n]of[['second',60],['minute',60],['hour',24],['day',30],['month',12]]){if(Math.abs(s)<n)return rtf.format(Math.round(s),u);s/=n}return rtf.format(Math.round(s),'year')}
+const OLD=365*864e5,mu=(x,f)=>`${base}m/${encodeURIComponent(x.id)}/${encodeURIComponent(f)}`;
+let D={ideas:[],projects:[],wait:0},vis=[],sel=null,img=0,detKey='';
+const S={};{const o=JSON.parse(localStorage.ideaF||'{}');for(const g of G)S[g]=new Set(o[g]||[])}
+let sort=localStorage.ideaSort||'saved';
+const save=()=>{localStorage.ideaF=JSON.stringify(Object.fromEntries(G.map(g=>[g,[...S[g]]])));localStorage.ideaSort=sort};
+const vr=x=>{const i=VK.indexOf(x.verdict);return i<0?2.5:i};
+const CMP={saved:(a,b)=>b.bm-a.bm,new:(a,b)=>(b.posted||0)-(a.posted||0),old:(a,b)=>(a.posted||9e15)-(b.posted||9e15),verdict:(a,b)=>vr(a)-vr(b)||b.bm-a.bm};
+function match(x,skip){
+  const q=$('#q').value.trim().toLocaleLowerCase(lang);
+  if(q&&![x.title,x.summary,x.body,x.author,x.tags.join(' '),x.fit.join(' ')].join('\n').toLocaleLowerCase(lang).includes(q))return false;
+  for(const g of G){if(g===skip||!S[g].size)continue;const v=vals(x,g);
+    if(g==='tags'?![...S.tags].every(t=>v.includes(t)):!v.some(t=>S[g].has(t)))return false}
+  return true;
+}
+function facets(){
+  const a=$('#facets');a.replaceChildren();
+  for(const g of G){
+    const n=new Map(),all=new Map();
+    for(const x of D.ideas)for(const v of vals(x,g)){all.set(v,(all.get(v)||0)+1);if(match(x,g))n.set(v,(n.get(v)||0)+1)}
+    for(const v of S[g])if(!all.has(v))all.set(v,0);
+    let ks=[...all.keys()];
+    if(g==='status')ks.sort((p,q)=>ST.indexOf(p)-ST.indexOf(q));else if(g==='verdict')ks.sort((p,q)=>(VK.indexOf(p)+5)%5-(VK.indexOf(q)+5)%5);
+    else ks.sort((p,q)=>all.get(q)-all.get(p)||p.localeCompare(q));
+    if(g==='tags')ks=ks.filter((k,i)=>i<40||S.tags.has(k));
+    if(!ks.length)continue;
+    const h=document.createElement('h2');h.textContent=GN[g];a.append(h);
+    const box=g==='tags'?Object.assign(document.createElement('div'),{className:'tags'}):a;if(g==='tags')a.append(box);
+    for(const k of ks){const b=document.createElement('button'),c=n.get(k)||0;
+      b.className=(g==='tags'?'tag':'f')+(S[g].has(k)?' on':'')+(c?'':' zero');b.setAttribute('aria-pressed',S[g].has(k));
+      b.innerHTML=(g==='tags'?'':g==='proj'?pi(k):g==='pl'?plI(k):`<span class="dot" style="background:${col(g,k)}"></span>`)+esc(label(g,k))+`<span class="n">${c}</span>`;
+      b.onclick=()=>{S[g].has(k)?S[g].delete(k):S[g].add(k);save();render()};box.append(b)}
+  }
+  if(G.some(g=>S[g].size)){const b=document.createElement('button');b.id='clear';b.textContent='✕ '+T.clear;b.onclick=()=>{G.forEach(g=>S[g].clear());save();render()};a.append(b)}
+}
+function savedTxt(x){return x.after?T.after.replace('{0}',day(x.after)):x.collected?day(x.collected):'—'}
+function row(x){
+  const d=document.createElement('div');d.className='row';d.dataset.id=x.id;d.setAttribute('role','option');
+  const pj=vals(x,'proj').slice(0,4).map(p=>p===x.target?`<span class="ok" title="${esc(T.target)}">✓</span>${pi(p)}`:pi(p)).join('');
+  const old=x.posted&&Date.now()-x.posted>OLD;
+  d.innerHTML=`<div class="th">${x.media[0]?`<img loading="lazy" alt="" src="${mu(x,x.media[0])}">`:''}${plI(x.pl)}</div>
+   <div class="mt"><div class="tt">${esc(x.title)}</div><div class="sm">${esc(x.summary)}</div>
+   <div class="ln">${x.verdict?chip('verdict',x.verdict):''}${x.topic?chip('topic',x.topic):''}${x.kind?chip('kind',x.kind):''}${x.status!=='yeni'?chip('status',x.status):''}
+   <span title="${esc(T.saved+' · '+T.savedTip)}">🔖 ${esc(savedTxt(x))}</span>${x.posted?`<span class="${old?'old':''}" title="${esc(T.posted+': '+day(x.posted))}">· ${esc(ago(x.posted))}${old?' ('+T.old+')':''}</span>`:''}
+   <span class="sp"></span>${pj}</div></div>`;
+  d.onclick=()=>pick(x);return d;
+}
+function md(s){
+  const inl=t=>esc(t).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>')
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2">$1</a>').replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g,'$1<a href="$2">$2</a>');
+  let o='',list='',code=false,para=[];
+  const flush=()=>{if(para.length){o+='<p>'+para.join(' ')+'</p>';para=[]}if(list){o+=`</${list}>`;list=''}};
+  for(const l of s.split(/\r?\n/)){
+    if(/^```/.test(l)){if(code){o+='</code></pre>';code=false}else{flush();o+='<pre><code>';code=true}continue}
+    if(code){o+=esc(l)+'\n';continue}
+    let m;
+    if(m=l.match(/^#{1,6}\s+(.*)/)){flush();o+='<h3>'+inl(m[1])+'</h3>'}
+    else if(m=l.match(/^\s*(?:([-*])|\d+[.)])\s+(.*)/)){const t=m[1]?'ul':'ol';if(para.length||list!==t){flush();o+=`<${t}>`;list=t}o+='<li>'+inl(m[2])+'</li>'}
+    else if(!l.trim())flush();else{if(list)flush();para.push(inl(l))}
+  }
+  flush();return o+(code?'</code></pre>':'');
+}
+function detail(x){
+  const k=JSON.stringify(x);if(k===detKey)return;const same=detKey&&sel&&JSON.parse(detKey).id===x.id;detKey=k;if(!same)img=0;
+  const el=$('#det'),old=x.posted&&Date.now()-x.posted>OLD,others=D.projects.filter(p=>!x.fit.includes(p));
+  el.innerHTML=(x.media.length?`<div class="gal"><div class="big"><img alt="" src="${mu(x,x.media[img]||x.media[0])}"></div>${x.media.length>1?`<div class="strip">${x.media.map((f,i)=>`<img alt="" data-i="${i}" class="${i===img?'on':''}" src="${mu(x,f)}">`).join('')}</div>`:''}</div>`:'')+
+   `<div class="db"><div class="ln">${plI(x.pl)} ${x.pl==='x'?'X':'Instagram'} ${x.author?'· '+esc(x.author):''}</div>
+   <h2>${esc(x.title)}</h2><p class="sum">${esc(x.summary)}</p>
+   <div class="ln">${x.verdict?chip('verdict',x.verdict):''}${x.topic?chip('topic',x.topic):''}${x.kind?chip('kind',x.kind):''}${x.tags.map(t=>`<span class="chip" style="color:var(--mut);border-color:var(--line)">#${esc(t)}</span>`).join('')}</div>
+   <div class="dates"><div title="${esc(T.savedTip)}"><b>🔖 ${esc(T.saved)}</b><span>${esc(savedTxt(x))}</span><small>${x.collected?esc(T.savedHow.replace('{0}',x.sira+1).replace('{1}',day(x.collected))):''}</small></div>
+    <div><b>${esc(T.posted)}</b><span class="${old?'old':''}">${x.posted?esc(day(x.posted)):'—'}</span><small>${x.posted?esc(ago(x.posted))+(old?' · '+T.old:''):''}</small></div>
+    <div><b>${esc(T.noted)}</b><span>${x.noted?esc(day(x.noted)):'—'}</span><small></small></div></div>
+   <div class="box"><b>${esc(T.fit)}</b>${x.fit.map(p=>`<button data-send="${esc(p)}">${pi(p)}${esc(p)}${p===x.target?' <span class="ok">✓</span>':''}</button>`).join('')}
+    <select id="other"><option value="">${esc(T.other)}</option>${others.map(p=>`<option${p===x.target?' selected':''}>${esc(p)}</option>`).join('')}</select><button id="sendO" disabled>${esc(T.send)}</button>
+    ${x.target?`<span class="ok" style="margin-left:auto">✓ ${esc(T.target)}: ${esc(x.target)}</span>`:''}</div>
+   <div class="box"><b>${esc(T.gStatus)}</b><div class="seg">${ST.map((s,i)=>`<button data-st="${s}" class="${x.status===s?'on':''}"><span class="dot" style="background:${col('status',s)}"></span>${esc(SN[i])}</button>`).join('')}</div>
+    <span class="sp"></span>${x.src?`<button id="post">↗ ${esc(T.post)}</button>`:''}<button id="reveal">${esc(T.reveal)}</button></div>
+   <div class="md">${md(x.body)}</div></div>`;
+  el.scrollTop=same?el.scrollTop:0;
+  el.querySelectorAll('.strip img').forEach(m=>m.onclick=()=>{img=+m.dataset.i;detKey='';detail(x)});
+  const bg=el.querySelector('.big');if(bg)bg.onclick=()=>lb(x.media[img]?mu(x,x.media[img]):'');
+  el.querySelectorAll('[data-send]').forEach(b=>b.onclick=()=>send(x,b.dataset.send));
+  const o=el.querySelector('#other');o.onchange=()=>el.querySelector('#sendO').disabled=!o.value;el.querySelector('#sendO').onclick=()=>o.value&&send(x,o.value);
+  el.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>run('status',{id:x.id,s:b.dataset.st}));
+  if(x.src)el.querySelector('#post').onclick=()=>run('url',{u:x.src});
+  el.querySelector('#reveal').onclick=()=>run('reveal',{id:x.id});
+}
+function lb(u){if(!u)return;$('#lb img').src=u;$('#lb').hidden=false}
+$('#lb').onclick=()=>$('#lb').hidden=true;
+function toast(t){const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>e.hidden=true,4500)}
+async function run(p,q){
+  try{const r=await fetch(base+p+'?'+new URLSearchParams(q),{method:'POST'});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);
+    if(q.id)await load();return j}catch(e){toast(T.err.replace('{0}',e.message))}
+}
+async function send(x,p){const j=await run('send',{id:x.id,proj:p});if(j&&j.path)toast(T.sent.replace('{0}',j.path))}
+function render(){
+  facets();
+  vis=D.ideas.filter(x=>match(x)).sort(CMP[sort]||CMP.saved);
+  $('#cnt').textContent=T.count.replace('{0}',vis.length).replace('{1}',D.ideas.length)+(D.wait?'  ·  '+T.wait.replace('{0}',D.wait):'');
+  const l=$('#list');l.replaceChildren(...vis.map(row));
+  if(!vis.length)l.innerHTML=`<div class="msg">${esc(D.ideas.length?T.none:T.empty)}</div>`;
+  if(sel&&!vis.some(x=>x.id===sel.id))sel=null;
+  if(!sel&&vis.length)sel=vis[0];
+  if(sel)pick(sel,true);else{$('#det').innerHTML='';detKey=''}
+}
+function pick(x,keep){
+  sel=x;document.querySelectorAll('.row').forEach(e=>{const on=e.dataset.id===x.id;e.classList.toggle('sel',on);e.setAttribute('aria-selected',on);if(on&&!keep)e.scrollIntoView({block:'nearest'})});
+  detail(x);
+}
+async function load(){
+  try{const d=await(await fetch(base+'data',{cache:'no-store'})).json();$('#lost').hidden=true;D=d;D.projects=[].concat(D.projects||[]);
+    if(sel)sel=D.ideas.find(x=>x.id===sel.id)||null;render()}catch(e){console.error(e);$("#lost").hidden=false}
+}
+$('#q').placeholder=T.search;$('#q').setAttribute('aria-label',T.search);$('#q').oninput=()=>render();
+T.sorts.split('|').forEach((n,i)=>$('#sort').append(new Option(n,['saved','new','old','verdict'][i])));$('#sort').value=sort;
+$('#sort').onchange=e=>{sort=e.target.value;save();render()};
+$('#keys').textContent=T.keys;$('#lost').textContent=T.lost;
+$('#collect').textContent=T.collect;$('#collect').onclick=()=>run('collect',{});
+$('#folder').textContent=T.folder;$('#folder').onclick=()=>run('folder',{});
+document.addEventListener('click',e=>{const a=e.target.closest('a[href^="http"]');if(a){e.preventDefault();run('url',{u:a.href})}});   // varsayılan tarayıcıda (oturumların olduğu)
+document.addEventListener('keydown',e=>{
+  if(!$('#lb').hidden){if(e.key==='Escape')$('#lb').hidden=true;return}
+  if(e.key==='/'&&e.target.tagName!=='INPUT'){e.preventDefault();$('#q').focus();$('#q').select();return}
+  if(e.key==='Escape'&&e.target.id==='q'){e.target.value='';render();e.target.blur();return}
+  if(e.target.tagName==='SELECT'||(e.target.tagName==='INPUT'&&!/Arrow(Up|Down)/.test(e.key))||!vis.length)return;
+  const i=vis.findIndex(x=>x.id===sel?.id);
+  if(/^(ArrowDown|ArrowUp|j|k)$/.test(e.key)){e.preventDefault();pick(vis[Math.max(0,Math.min(vis.length-1,i+(/ArrowDown|j/.test(e.key)?1:-1)))])}
+  else if(e.key==='Enter'&&sel?.src&&e.target.tagName!=='BUTTON')run('url',{u:sel.src});
+  else if(/^Arrow(Left|Right)$/.test(e.key)&&sel?.media.length>1){img=(img+(e.key==='ArrowRight'?1:sel.media.length-1))%sel.media.length;detKey='';detail(sel)}
+});
+const bc=new BroadcastChannel('claunchpad-ideas');bc.onmessage=()=>window.close();bc.postMessage(1);   // tek pencere: yeni açılan eskisini kapatır
+load();addEventListener('focus',load);setInterval(()=>fetch(base+'ping').then(()=>$('#lost').hidden=true,()=>$('#lost').hidden=false),30000);
+</script></body></html>
+'@
+function Start-IdeasHost {
+    $tl = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0; $tl.Start(); $port = $tl.LocalEndpoint.Port; $tl.Stop()
+    $tok = [guid]::NewGuid().ToString('N'); $pre = "/$tok/"   # adres bilinmeden başka site istek atamaz
+    $hl = New-Object Net.HttpListener; $hl.Prefixes.Add("http://localhost:$port/"); $hl.Start()
+    $txt = @{}; foreach ($k in @($L.PSBase.Keys) -like 'i_*') { $txt[$k.Substring(2)] = $L[$k] }   # $L.Keys değil: tabloda 'Keys' adlı bir metin var
+    $page = [Text.Encoding]::UTF8.GetBytes($ideasHtml.Replace('__TEXT__', ($txt | ConvertTo-Json -Compress)).Replace('__TITLE__', $L.ideasTitle).Replace('__WIN__', (Get-IdeasWin)).Replace('__LANG__', $lang).Replace('__ICON__', (Get-ViewerIcon)))
+    Set-Pref IdeasPort $port; Set-Pref IdeasToken $tok
+    Open-ViewerWindow "http://localhost:$port$pre" '--start-maximized'
+    for ($i = 0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 300; $h = [N]::FindViewer((Get-IdeasWin)); if ($h -ne [IntPtr]::Zero) { [N]::Front($h); break } }   # arka plandaki süreç: pencere arkada açılabiliyor
+    $icons = @{}; $its = $null; $last = [DateTime]::Now
+    while ($true) {
+        $t = $hl.GetContextAsync(); while (-not $t.Wait(1000)) { if (([DateTime]::Now - $last).TotalMinutes -ge 10) { $hl.Stop(); return } }
+        $last = [DateTime]::Now; $c = $t.Result; $q = $c.Request.QueryString; $r = $c.Response; $body = $null; $type = 'application/json; charset=utf-8'
+        try {
+            $path = [Uri]::UnescapeDataString($c.Request.Url.AbsolutePath); $rest = $(if ($path.StartsWith($pre)) { $path.Substring($pre.Length) })
+            $post = $c.Request.HttpMethod -eq 'POST'; $idea = $(if ($post -and $q['id']) { Get-Ideas | Where-Object Id -eq $q['id'] | Select-Object -First 1 })
+            if ($null -eq $rest) { $r.StatusCode = 404 }
+            elseif ($rest -eq '') { $body = $page; $type = 'text/html; charset=utf-8' }
+            elseif ($rest -eq 'ping') { $body = '1' }
+            elseif ($rest -eq 'data') { $body = Get-IdeaData }
+            elseif ($rest -match '^m/([\w-]+)/([\w-]+\.(jpe?g|png|webp|gif))$') {   # kimlik ve ad yalnız harf/rakam/-/_: klasör dışına çıkılamaz
+                $f = Join-Path $ideaDir "medya\$($Matches[1])\$($Matches[2])"; $type = "image/$($Matches[3] -replace '^jpg$', 'jpeg')"
+                if (Test-Path -LiteralPath $f) { $body = [IO.File]::ReadAllBytes($f); $r.AddHeader('Cache-Control', 'max-age=3600') } else { $r.StatusCode = 404 } }
+            elseif ($rest -match '^pi/(.+)$') { $n = $Matches[1]
+                if (-not $icons.ContainsKey($n)) { if (-not $its) { $its = @(Get-Items) }; $it = $its | Where-Object Name -eq $n | Select-Object -First 1
+                    $icons[$n] = $(if ($it) { $b = Get-IconBitmap $it.Icon 256; $o = New-Object Drawing.Bitmap 64, 64; $g = [Drawing.Graphics]::FromImage($o); $g.InterpolationMode = 'HighQualityBicubic'
+                        $g.DrawImage($b, (New-Object Drawing.Rectangle 0, 0, 64, 64), (New-Object Drawing.Rectangle 112, 112, 140, 140), 'Pixel'); $g.Dispose(); $b.Dispose()   # yalnız proje rozeti (Get-RowIcon gibi)
+                        $ms = New-Object IO.MemoryStream; $o.Save($ms, [Drawing.Imaging.ImageFormat]::Png); $o.Dispose(); $ms.ToArray() }) }
+                if ($icons[$n]) { $body = $icons[$n]; $type = 'image/png'; $r.AddHeader('Cache-Control', 'max-age=3600') } else { $r.StatusCode = 404 } }
+            elseif (-not $post) { $r.StatusCode = 405 }
+            elseif ($rest -eq 'collect') { Start-Claude $ideaDir $L.ideasTitle "--chrome '$($L.ideasPrompt)'" 0 0 $null; $body = '{}' }
+            elseif ($rest -eq 'folder') { $null = New-Item -ItemType Directory -Force (Join-Path $ideaDir 'notlar'); Start-Process explorer.exe (Join-Path $ideaDir 'notlar'); $body = '{}' }
+            elseif ($rest -eq 'url') { if ($q['u'] -match '^https?://[^\s"]+$') { Start-Process $q['u'] }; $body = '{}' }
+            elseif (-not $idea) { throw "? $($q['id'])" }
+            elseif ($rest -eq 'send') { $it = Get-Items | Where-Object { $_.Exists -and $_.Name -eq $q['proj'] } | Select-Object -First 1; if (-not $it) { throw ($L.noDir -f $q['proj']) }
+                $body = ConvertTo-Json -Compress @{ path = (Send-Idea $idea $it) } }
+            elseif ($rest -eq 'status') { Set-IdeaStatus $idea $q['s']; $body = '{}' }
+            elseif ($rest -eq 'reveal') { Start-Process explorer.exe "/select,`"$($idea.Path)`""; $body = '{}' }
+            else { $r.StatusCode = 404 }
+        } catch { $r.StatusCode = 500; $body = ConvertTo-Json -Compress @{ error = "$_" } }
+        try {
+            if ($null -ne $body) { if ($body -is [string]) { $body = [Text.Encoding]::UTF8.GetBytes($body) }
+                $r.ContentType = $type; if ($type -notlike 'image/*') { $r.AddHeader('Cache-Control', 'no-store') }; $r.ContentLength64 = $body.Length; $r.OutputStream.Write($body, 0, $body.Length) }
+            $r.Close()
+        } catch {}
+    }
+}
+# pencere başlığı benzersiz olsun: "Fikir Defteri" adlı proje sekmesi/terminali de olabilir
+function Get-IdeasWin { "Claunchpad $($L.ideasTitle)" }
+# açık pencere varsa öne getirir; sunucu açıksa yeni pencere (sayfa eskisini kapatır), değilse gizli sunucu süreci
+function Open-Ideas {
+    $u = "http://localhost:$(Get-Pref IdeasPort)/$(Get-Pref IdeasToken)/"
+    try { $w = [Net.WebRequest]::Create($u + 'ping'); $w.Timeout = 1500; $w.GetResponse().Close()
+        $h = [N]::FindViewer((Get-IdeasWin)); if ($h -eq [IntPtr]::Zero) { Open-ViewerWindow $u '--start-maximized' } else { [N]::Front($h) }; return } catch {}
+    $si = New-Object Diagnostics.ProcessStartInfo 'powershell.exe', "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'panel.ps1')`" -IdeasHost" -Property @{ UseShellExecute = $false; CreateNoWindow = $true }
+    [void][Diagnostics.Process]::Start($si)
+}
+
 # kancayı her Claude hesabının settings.json'una ekler (zaten varsa dokunmaz); önce .claunchpad-bak yedeği alınır
 function Install-ViewerHook {
     $cmd = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'panel.ps1')`" -ViewHook"
@@ -1265,6 +1648,7 @@ if ($Install) {
 
 if ($Patrol) { Start-Patrol; return }
 if ($ViewHost) { Start-ViewerHost $Open $Proj; return }
+if ($IdeasHost) { Start-IdeasHost; return }
 if ($View) { Open-Viewer $Open $Proj; return }
 if ($ViewHook) { Open-Viewer ($hookFiles -join '|') ''; exit 0 }
 if ($NoUI) { return }
@@ -1527,10 +1911,11 @@ $list = New-Object ClCanvas -Property @{ Left = $x0 - 10; Top = 122; Width = $W 
 $bAdd = New-Btn $L.add $x0 ($H - 52) 140 34 'Bottom,Left' 'primary' $glyph.add
 $bNew = New-Btn $L.new ($x0 + 148) ($H - 52) 128 34 'Bottom,Left' 'default'
 $bView = New-Btn $L.viewer ($x0 + 284) ($H - 52) 128 34 'Bottom,Left' 'default' $glyph.video; $tip.SetToolTip($bView, $L.viewTip); $bView.Add_Click({ Open-Viewer '' '' })
+$bIdeas = New-Btn $L.ideas ($x0 + 420) ($H - 52) 128 34 'Bottom,Left' 'default' ([string][char]0xEA80); $tip.SetToolTip($bIdeas, $L.ideasTip); $bIdeas.Add_Click({ Open-Ideas })
 $bPatrol = New-Btn $L.patrolOff ($W - $mx - 250) ($H - 52) 250 34 'Bottom,Right' 'default'; $tip.SetToolTip($bPatrol, $L.patrolDesc)
-# dar pencerede Oynatıcı düğmesinin üstüne binmesin: sağ kenar sabit, genişlik kalan yere göre
+# dar pencerede Fikirler düğmesinin üstüne binmesin: sağ kenar sabit, genişlik kalan yere göre
 $patrolW = $bPatrol.Width
-$fitPatrol = { $r = $bPatrol.Right; $w = [Math]::Max(110, [Math]::Min($patrolW, $r - $bView.Right - 8)); if ($w -ne $bPatrol.Width) { $bPatrol.SetBounds($r - $w, $bPatrol.Top, $w, $bPatrol.Height) } }; $f.Add_Resize($fitPatrol); $f.Add_Shown($fitPatrol)
+$fitPatrol = { $r = $bPatrol.Right; $w = [Math]::Max(110, [Math]::Min($patrolW, $r - $bIdeas.Right - 8)); if ($w -ne $bPatrol.Width) { $bPatrol.SetBounds($r - $w, $bPatrol.Top, $w, $bPatrol.Height) } }; $f.Add_Resize($fitPatrol); $f.Add_Shown($fitPatrol)
 $tip.SetToolTip($bAdd, "$($L.pickAdd)  (Ctrl+O)"); $tip.SetToolTip($bNew, "$($L.new)  (Ctrl+N)"); $tip.SetToolTip($bAll, "$($L.openAll)  (Ctrl+Shift+Enter)")
 $edit = New-Object Windows.Forms.TextBox -Property @{ BorderStyle = 'None'; Visible = $false; BackColor = $pal.field; ForeColor = $pal.fg }   # satır içi yeniden adlandırma
 $editCtx = @{ kind = ''; obj = $null }
@@ -1556,9 +1941,18 @@ function Get-SideLayout {
     foreach ($id in $tabOrder) { [void]$out.Add(@{ id = $id; r = (RF 10 $y $w $h) }); $y += $h + 2 }
     [void]$out.Add(@{ id = -1; r = (RF 10 $y $w $h) })
     [void]$out.Add(@{ id = -3; r = (RF 10 ($side.Height - $h - 14) $w $h) })
+    [void]$out.Add(@{ id = -4; r = (RF ($sideW - 62) 58 44 20) })   # SEKMELER satırında: tüm sekmelerin hesabı
     $out
 }
-function Hit-Side($pt) { foreach ($t in Get-SideLayout) { if ($t.r.Contains([float]$pt.X, [float]$pt.Y)) { return $t.id } }; -2 }   # id, -1 = yeni, -3 = ayarlar, -2 = boş
+function Hit-Side($pt) { foreach ($t in Get-SideLayout) { if ($t.r.Contains([float]$pt.X, [float]$pt.Y)) { return $t.id } }; -2 }   # id, -1 = yeni, -3 = ayarlar, -4 = tüm hesaplar, -2 = boş
+# tüm sekmeler aynı hesaptaysa o hesap, değilse -1 (karışık)
+function Get-AllAcc { $a = @($tabOrder | ForEach-Object { Get-TabAcc $_ } | Sort-Object -Unique); if ($a.Count -eq 1) { $a[0] } else { -1 } }
+# hesap listesi Add-AccItems'tan; menü öğesinin açılır listesi tek başına gösterilir (iki tık olmasın)
+$allAccItem = New-Object Windows.Forms.ToolStripMenuItem; $allAccItem.DropDown.Font = $fMenu
+function Show-AllAcc($pt) {
+    Add-AccItems $allAccItem (Get-AllAcc) $false { param($a) Try-Do { if ($a) { Initialize-AccDir $a }; foreach ($t in @($tabOrder)) { if ((Get-TabAcc $t) -ne $a) { Set-TabAcc $t $a } } }; $side.Invalidate() }
+    $allAccItem.DropDown.Show($side, $pt)
+}
 function Get-TabIns([int]$y) { $h = [int](34 * $scale) + 2; [Math]::Max(0, [Math]::Min($tabOrder.Count, [int][Math]::Floor(($y - 84) / $h + 0.5))) }
 $side.Add_Paint({ param($s, $e)
     $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.InterpolationMode = 'HighQualityBicubic'
@@ -1573,7 +1967,10 @@ $side.Add_Paint({ param($s, $e)
         if ($tdrag.on -and $t.id -eq $tdrag.id) { [ClUI]::Fill($g, $r, 6, $pal.hover) }
         elseif ($on) { [ClUI]::Fill($g, $r, 6, $pal.sel) } elseif ($hov -or ($dropTab -ge 0 -and $t.id -eq $dropTab)) { [ClUI]::Fill($g, $r, 6, $pal.hover) }
         if ($dropTab -ge 0 -and $t.id -eq $dropTab) { [ClUI]::Line($g, $r, 6, $accent, 1.5) }
-        if ($t.id -ge 0) {
+        if ($t.id -eq -4) {   # C1 ▾ (karışıksa C* ▾); satır rozetiyle aynı renk
+            $a = Get-AllAcc; [ClUI]::Fill($g, $r, $r.Height / 2, $(if ($a -ge 0) { $tabCols[$a % $tabCols.Count] } else { $pal.hover }))
+            [ClUI]::Text($g, "C$(if ($a -ge 0) { $a + 1 } else { '*' }) $([char]0x25BE)", $fSub, $r, $(if ($a -ge 0) { $white } else { $pal.fg }), $tfC)
+        } elseif ($t.id -ge 0) {
             $b = New-Object Drawing.SolidBrush (Get-TabCol $t.id); $g.FillEllipse($b, $r.X + 13, $r.Y + $r.Height / 2 - 4, 8, 8); $b.Dispose()
             [ClUI]::Text($g, (Get-TabName $t.id), $(if ($on) { $fSideB } else { $fSide }), (RF ($r.X + 31) $r.Y ($r.Width - 70) $r.Height), $(if ($on) { $pal.fg } else { [ClUI]::Mix($pal.fg, $pal.side, 0.18) }), $tfL)
             [ClUI]::Text($g, [string][int]$tabCounts[$t.id], $fSub, (RF ($r.Right - 44) $r.Y 32 $r.Height), $pal.muted, $tfR)
@@ -1595,8 +1992,8 @@ $side.Add_MouseMove({ param($s, $e)
     if ($tdrag.on) { $tdrag.ins = Get-TabIns $e.Y; $side.Invalidate(); return }
     $h = Hit-Side $e.Location
     if ($h -ne $sideHover) { $script:sideHover = $h; $side.Invalidate()
-        $tip.SetToolTip($side, $(if ($h -ge 0) { $L.tabTip } elseif ($h -eq -1) { "$($L.newTabS)  (Ctrl+T)" } else { '' })) }
-    $side.Cursor = $(if ($h -ge -3 -and $h -ne -2) { $hand } else { $arrow }) })
+        $tip.SetToolTip($side, $(if ($h -ge 0) { $L.tabTip } elseif ($h -eq -1) { "$($L.newTabS)  (Ctrl+T)" } elseif ($h -eq -4) { $L.allAccTip } else { '' })) }
+    $side.Cursor = $(if ($h -ge -4 -and $h -ne -2) { $hand } else { $arrow }) })
 $side.Add_MouseLeave({ $script:sideHover = -2; $side.Invalidate() })
 $side.Add_MouseUp({ param($s, $e)
     $p = $tpress; $script:tpress = $null
@@ -1607,7 +2004,7 @@ $side.Add_MouseUp({ param($s, $e)
     $h = Hit-Side $e.Location
     if ($e.Button -eq 'Right' -and $h -ge 0) { $script:menuTab = $h; $tabMenu.Show($side, $e.Location); return }
     if ($e.Button -ne 'Left') { return }
-    if ($h -ge 0) { Switch-Tab $h } elseif ($h -eq -1) { New-Tab } elseif ($h -eq -3) { Show-Settings } })
+    if ($h -ge 0) { Switch-Tab $h } elseif ($h -eq -1) { New-Tab } elseif ($h -eq -3) { Show-Settings } elseif ($h -eq -4) { Show-AllAcc $e.Location } })
 $side.Add_DoubleClick({ $h = Hit-Side $side.PointToClient([Windows.Forms.Cursor]::Position); if ($h -ge 0) { Start-TabEdit $h } })
 
 function Switch-Tab([int]$id) {
@@ -1949,7 +2346,7 @@ $f.Add_KeyPress({ param($s, $e)
     if ($f.ActiveControl -in $list, $side -and -not [char]::IsControl($e.KeyChar) -and $e.KeyChar -ne ' ') {
         [void]$search.Focus(); $search.Text += $e.KeyChar; $search.SelectionStart = $search.Text.Length; $e.Handled = $true } })
 
-$f.Controls.AddRange(@($list, $bAll, $bSort, $bAdd, $bNew, $bView, $bPatrol, $side))
+$f.Controls.AddRange(@($list, $bAll, $bSort, $bAdd, $bNew, $bView, $bIdeas, $bPatrol, $side))
 
 # ---------- ayarlar ----------
 $pSet = New-Object Windows.Forms.Panel -Property @{ Left = $sideW; Top = 0; Width = $W - $sideW; Height = $H; Anchor = 'Top,Bottom,Left,Right'; AutoScroll = $true; BackColor = $pal.bg; Visible = $false }
@@ -2256,7 +2653,9 @@ $f.Add_Activated({ if (((Get-Date) - $lastRefresh).TotalSeconds -gt 30 -and -not
 foreach ($pl in (Join-Path $desk 'Claunchpad.lnk'), $startLnk) { if ((Test-Path -LiteralPath $pl) -and $shell.CreateShortcut($pl).TargetPath -match '\\(powershell|conhost)\.exe$') { Set-PanelLnk $pl $(if ($pl -eq $startLnk) { '-Tray' }) } }
 # eski kısayollar: claude terminal başlığını değiştirmesin
 foreach ($it in Get-Items) { $k = Get-Link $it.Lnk
-    if ($k.Arguments -notmatch 'DISABLE_TERMINAL_TITLE') { $k.Arguments = $k.Arguments -replace "WindowTitle='([^']*)'; ", 'WindowTitle=''$1''; $$env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE=''1''; '; $k.Save() } }
+    if ($k.Arguments -notmatch 'DISABLE_TERMINAL_TITLE') { $k.Arguments = $k.Arguments -replace "WindowTitle='([^']*)'; ", 'WindowTitle=''$1''; $$env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE=''1''; '; $k.Save() }
+    # eski kısayollar: "iş bitince silinecekler" listesi de verilsin (Get-ClaudeCmd)
+    if ($it.Exists -and $k.Arguments -notmatch 'append-system-prompt-file') { try { Set-Shortcut $it.Dir $it.Name $it.Tab } catch {} } }
 Refresh-List
 try { Install-ViewerHook } catch {}   # Claude cevabında görsel/video/PDF geçerse oynatıcı açılsın
 Update-Hotkey

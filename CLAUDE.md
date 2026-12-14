@@ -7,4 +7,5 @@
 - Fonksiyonları denemek için: `. .\panel.ps1 -NoUI`. Arayüzü test ederken kullanıcının ekranından görüntü alma; `$f.DrawToBitmap` ile pencereyi görüntüye çevir.
 - Kişiye özel yol/isim koyma; paylaşılabilir kalmalı (`$HOME`, `[Environment]::GetFolderPath('Desktop')`).
 - Arayüz metinleri `$L` tablosunda (tr/en); yeni metin eklerken ikisine de ekle.
+- `fikir-defteri/`: Instagram/X yer imlerinden fikir notları (akış kendi CLAUDE.md'sinde). Panel `notlar/*.md` ve tarihler için `yeni/*.json` okur, notu projeye kopyalar, durumunu değiştirir (`Get-Ideas`, `Get-IdeaData`, `Send-Idea`, `Set-IdeaStatus`); Fikirler ekranı oynatıcı gibi gizli süreç + Edge/Chrome uygulama penceresi (`Open-Ideas`, `Start-IdeasHost`, `$ideasHtml`); toplama/medya Python + yt-dlp + ffmpeg + faster-whisper ile orada. Notlar kişisel, git'e girmez. Testler: `tests\fikir.test.ps1`, `python fikir-defteri\test_araclar.py`.
 - README ekran görüntüleri `docs/` altında; gerçek proje adları görünmesin, demo masaüstü/projelerle üret.
