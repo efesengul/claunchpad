@@ -582,7 +582,10 @@ function Start-Claude([string]$dir, [string]$name, [string]$flags, [int]$acc, [i
 }
 # birden çok proje: Windows Terminal'de tek komutla, aynı pencerede sırayla sekme (ayrı ayrı başlatınca pencereler karışıyor)
 function Start-Claudes($items) {
-    $wt = [bool](Get-Command wt.exe -ErrorAction SilentlyContinue); $parts = @()
+    # PATH'te WindowsApps yoksa (bazı sistemlerde siliniyor) wt.exe takma adını doğrudan bul
+    $wtExe = (Get-Command wt.exe -ErrorAction SilentlyContinue).Source
+    if (-not $wtExe) { $c = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\wt.exe'; if (Test-Path $c) { $wtExe = $c } }
+    $wt = [bool]$wtExe; $parts = @()
     foreach ($p in $items) {
         $title = $p.Name -replace "['`"\\/:*?<>|;]", ''
         $cmd = Get-ClaudeCmd $p.Name $p.Acc $p.Tab $p.Flags
@@ -598,7 +601,7 @@ function Start-Claudes($items) {
             Start-Process cmd.exe -WorkingDirectory $p.Dir -WindowStyle Hidden -ArgumentList "/c start `"$title`" powershell.exe -NoExit -Command `"$cmd`""
         }
     }
-    if ($parts) { Start-Process wt.exe -ArgumentList ('-w 0 ' + ($parts -join ' ; ')) }
+    if ($parts) { Start-Process $wtExe -ArgumentList ('-w 0 ' + ($parts -join ' ; ')) }
 }
 
 # ---------- fikir defteri: Instagram/X yer imlerinden Claude'un yazdığı notlar (akış: fikir-defteri\CLAUDE.md) ----------
