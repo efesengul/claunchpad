@@ -49,6 +49,8 @@ Check 'temizlik: junction hedefi duruyor' (Test-Path "$t\target\sub\a.txt")
 
 # devriye kancası: exit 2 = engellendi
 $panel = Join-Path $PSScriptRoot '..\panel.ps1'
+# testler devriyenin içinde de koşabilir: miras kalan kanca sınırları sonucu değiştirmesin
+$guardKeep = $env:CLAUNCHPAD_GUARD_ROOT, $env:CLAUNCHPAD_GUARD_DENY; $env:CLAUNCHPAD_GUARD_ROOT = $env:CLAUNCHPAD_GUARD_DENY = $null
 # kanca TEMP'e yazmaya izin verir (devriyede TEMP devriye klasörüne yönlendirilir): test klasörü TEMP altındaysa sonuç yanılmasın
 $tempBefore = $env:TEMP; $env:TEMP = (New-Item -ItemType Directory -Force "$t\temp").FullName
 function Test-Guard($tool, $inp) {
@@ -69,6 +71,8 @@ $env:CLAUNCHPAD_GUARD_ROOT = "$t\proj-degil"
 Check 'kanca: cd sonrası cwd''ye yazma engellenir' ((Test-Guard 'Write' @{ file_path = "$t\work\a.md" }) -eq 2)
 Remove-Item env:CLAUNCHPAD_GUARD_ROOT
 Check 'kanca: git push engellenir' ((Test-Guard 'Bash' @{ command = 'git add . && git push origin main' }) -eq 2)
+Check 'kanca: git -C / -c ile push engellenir, benzeri geçer' ((Test-Guard 'Bash' @{ command = 'git -C "a b" -c x.y=z push' }) -eq 2 -and (Test-Guard 'Bash' @{ command = 'git -C x log --grep push' }) -eq 0)
+Check 'kanca: bağlayıcı (MCP) çağrısı engellenir' ((Test-Guard 'mcp__posta__gonder' @{ to = 'x' }) -eq 2)
 Check 'kanca: npm publish engellenir' ((Test-Guard 'Bash' @{ command = 'npm publish --access public' }) -eq 2)
 Check 'kanca: deploy engellenir' ((Test-Guard 'Bash' @{ command = 'npx wrangler deploy' }) -eq 2)
 Check 'kanca: vercel engellenir, vercel dev geçer' ((Test-Guard 'Bash' @{ command = 'npx vercel --prod' }) -eq 2 -and (Test-Guard 'Bash' @{ command = 'npx vercel dev' }) -eq 0)
@@ -89,7 +93,7 @@ $env:TEMP = $oldTemp
 Remove-Item env:CLAUNCHPAD_GUARD_DENY
 $ErrorActionPreference = 'Continue'; 'bozuk json{' | powershell -NoProfile -ExecutionPolicy Bypass -File $panel -Guard 2>$null; $rcBad = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
 Check 'kanca: bozuk girdide engeller (fail-closed)' ($rcBad -eq 2)
-$env:TEMP = $tempBefore
+$env:TEMP = $tempBefore; $env:CLAUNCHPAD_GUARD_ROOT, $env:CLAUNCHPAD_GUARD_DENY = $guardKeep
 Check 'silme özelliği tamamen kaldırıldı' (-not (Select-String -LiteralPath $panel -Pattern 'DEVRIYE-SIL|Test-Deletable|_silinenler' -Quiet))
 
 Clear-Tmp
