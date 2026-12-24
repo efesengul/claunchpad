@@ -122,14 +122,9 @@ Be aware: inside its copy, Claude runs without permission prompts and can run pr
 Priority per project (*Focus / High / Medium / Low / Skip*) sets the model and the time budget. Right-click the Patrol button to open the last briefing or the patrol folder. Headless: `panel.ps1 -Patrol`. When it finishes on its own, the computer goes to sleep (not when you stop it).
 
 #### Several projects at once (experimental)
-Off unless you turn it on in PowerShell:
+Off by default. In **Settings**, under *Patrol*, choose how many projects run at a time (1 = one by one, up to 5) and, if you like, a time after which no new project starts.
 
-```powershell
-$k = 'HKCU:\Software\Claunchpad'
-Set-ItemProperty $k PatrolParallel 3        # projects at the same time, 2 to 5 (1 = one by one)
-Set-ItemProperty $k PatrolPerAcc 2          # at most this many per Claude account
-Set-ItemProperty $k PatrolUntil '07:30'     # optional: start no new project after this time
-```
+At most 2 projects run per Claude account. To change that, set `PatrolPerAcc` under `HKCU\Software\Claunchpad`.
 
 - The morning briefing becomes one page that updates while the patrol runs.
 - Each project stays on its own Claude account. When that account hits its limit, its projects wait for the reset and then continue.
@@ -169,7 +164,7 @@ Delete the Claunchpad folder, the `Claunchpad` desktop shortcut, the `Claude - *
 
 - `panel.ps1`: the whole app (WinForms on Windows PowerShell 5.1). Save it as **UTF-8 with BOM**, otherwise PowerShell 5.1 garbles non-ASCII text.
 - `. .\panel.ps1 -NoUI` loads the functions without opening the window.
-- Tests: `powershell -File tests\patrol.test.ps1` (write-back, junction safety, guard hook), `powershell -File tests\patrol-run.test.ps1` (git links, limits, resuming, parallel runs with a fake `claude`) and `powershell -File tests\viewer.test.ps1` (viewer server, Stop hook path finding).
+- Tests: `powershell -File tests\patrol.test.ps1` (write-back, junction safety, guard hook), `powershell -File tests\patrol-run.test.ps1` (git links, limits, resuming, parallel runs with a fake `claude`), `powershell -File tests\sync.test.ps1` (`-Sync` with a fake `gh`), `powershell -File tests\ayarlar.test.ps1` (settings screen without opening a window; `-Png <folder>` draws it) and `powershell -File tests\viewer.test.ps1` (viewer server, Stop hook path finding).
 - UI strings live in the `$L` table, Turkish and English side by side. PRs adding languages are welcome.
 
 ---
@@ -191,7 +186,7 @@ Delete the Claunchpad folder, the `Claunchpad` desktop shortcut, the `Claude - *
 - **Devriye**: gece projelerde sırayla gözetimsiz Claude çalıştırır. Önce yedek alınır, Claude kopyada çalışır; ikinci bir kontrol `VERDICT: OK` derse yalnızca yeni ve değişen dosyalar projeye yazılır. **Projelerinde hiçbir dosya silinmez ya da taşınmaz.** Her araç çağrısında çalışan kanca silme/taşımayı, push/yayın/deploy'u, bağlantı (junction/symlink) oluşturmayı, orijinal projeye komutla erişmeyi ve kopya dışına yazmayı engeller; kanca denetleyemezse çağrıyı engeller. Bitince bilgisayar uyur, sabah briefing açılır. Not: kopyanın içinde Claude izin sormadan program çalıştırabilir ve ağa çıkabilir; kanca bir güvenlik ağıdır, tam bir yalıtım (sandbox) değildir.
 - **Henüz yayınlanmayan yenilikler**: **Fikirler** düğmesi, Instagram ve X'te kaydettiklerinden çıkan notları gösterir. Devriyede bağlayıcılar (MCP) kapalıdır, limit dolunca aynı konuşma kaldığı yerden sürer, git worktree'lerde asıl depoya yazılmaz. Devriye sürerken aynı dosyaları sen de değiştirdiysen hiçbir şey yazılmaz, sonuç incelemeni bekler. Projeye yazma yarıda kalırsa sabah raporu bunu ve eski halin yerini söyler.
 - **Projelerini başka bilgisayara al**: `powershell -ExecutionPolicy Bypass -File panel.ps1 -Sync`, GitHub'da olup bu bilgisayarda olmayan depolarını listeler. `-Proj <ad>` ekleyince o projeyi indirir ve panele koyar (`-Proj *` hepsini). Oturumu açık [GitHub CLI](https://cli.github.com) ister. Yalnızca indirir; GitHub'a gönderilmemiş iş gelmez.
-- **Aynı anda birden çok proje (deneysel, kapalı)**: PowerShell'de `Set-ItemProperty HKCU:\Software\Claunchpad PatrolParallel 3` ile açılır (2-5; 1 = sırayla). Hesap başına sınır `PatrolPerAcc` (varsayılan 2), yeni proje başlatmama saati `PatrolUntil` (ör. `07:30`). Limiti daha hızlı tüketir, 2 ile başla.
+- **Aynı anda birden çok proje (deneysel, kapalı)**: **Ayarlar**'daki *Devriye* bölümünden açılır (1 = sırayla, en çok 5). Belirli bir saatten sonra yeni projeye başlamamasını da oradan seçersin. Hesap başına en çok 2 proje çalışır. Limiti daha hızlı tüketir, 2 ile başla.
 
 <p align="center">
   <img src="docs/viewer-tr.png" width="600" alt="Oynatıcı">

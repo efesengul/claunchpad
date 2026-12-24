@@ -192,7 +192,8 @@ $L = @{
     colNames = 'Turuncu|Mor|Mavi|Yeşil|Altın|Pembe|Turkuaz|Kırmızı|Fıstık|Gri'; tDel = 'Sekmeyi sil (boşsa)'; tOpen = 'Sekmedekilerin hepsini aç'
     launchTitle = 'Başlatma ayarları: {0}'; lMode = 'Çift tık ve Enter ile'; lDefault = 'Genel ayar'; lNew = 'Yeni'; lCont = 'Devam'; lPick = 'Seç'
     lArgs = 'Ek claude argümanları  (ör. --model opus)'; lEnv = 'Ortam değişkenleri  (satır başına AD=değer)'; lNote = 'Masaüstü kısayolu da bu ayarlarla açılır.'
-    secLook = 'GÖRÜNÜM'; secBeh = 'DAVRANIŞ'; secGen = 'GENEL'; secKeys = 'KLAVYE'
+    secLook = 'GÖRÜNÜM'; secBeh = 'DAVRANIŞ'; secGen = 'GENEL'; secKeys = 'KLAVYE'; secPat = 'DEVRİYE'; pParLbl = 'Aynı anda proje'; pUntilLbl = 'Yeni projeye son saat'
+    pParNote = "Deneysel. 1 = sırayla. Fazlası limiti daha hızlı tüketir, 2 ile başla.`nSon saat yalnız birden çok proje birlikte çalışırken geçerlidir."
     theme = 'Tema'; thDark = 'Koyu'; thGraphite = 'Grafit'; thLight = 'Açık'; accentLbl = 'Vurgu rengi'; density = 'Yoğunluk'; dComfy = 'Rahat'; dCompact = 'Sıkı'; showAcc = 'Claude hesabını göster'; showBranch = 'Git dalını göster'
     fontSize = 'Yazı boyutu'; fsS = 'Küçük'; fsM = 'Normal'; fsL = 'Büyük'; sortLbl = 'Sıralama'
     trayLbl = 'Kapatınca tepside çalış'; startup = 'Windows ile başlat'; hotkey = 'Ctrl+Alt+Space ile aç'; on = 'Açık'; off = 'Kapalı'; show = 'Göster'
@@ -268,7 +269,8 @@ $L = @{
     colNames = 'Orange|Purple|Blue|Green|Gold|Pink|Teal|Red|Lime|Slate'; tDel = 'Delete tab (if empty)'; tOpen = 'Open every project in this tab'
     launchTitle = 'Launch settings: {0}'; lMode = 'Double-click and Enter'; lDefault = 'Global'; lNew = 'New'; lCont = 'Continue'; lPick = 'Pick'
     lArgs = 'Extra claude arguments  (e.g. --model opus)'; lEnv = 'Environment variables  (NAME=value per line)'; lNote = 'The desktop shortcut uses these settings too.'
-    secLook = 'APPEARANCE'; secBeh = 'BEHAVIOR'; secGen = 'GENERAL'; secKeys = 'KEYBOARD'
+    secLook = 'APPEARANCE'; secBeh = 'BEHAVIOR'; secGen = 'GENERAL'; secKeys = 'KEYBOARD'; secPat = 'PATROL'; pParLbl = 'Projects at a time'; pUntilLbl = 'Start no more after'
+    pParNote = "Experimental. 1 = one by one. More uses your limit faster, start with 2.`nThe time only applies when several projects run together."
     theme = 'Theme'; thDark = 'Dark'; thGraphite = 'Graphite'; thLight = 'Light'; accentLbl = 'Accent color'; density = 'Density'; dComfy = 'Comfortable'; dCompact = 'Compact'; showAcc = 'Show Claude account'; showBranch = 'Show git branch'
     fontSize = 'Text size'; fsS = 'Small'; fsM = 'Normal'; fsL = 'Large'; sortLbl = 'Sort'
     trayLbl = 'Keep running in the tray'; startup = 'Start with Windows'; hotkey = 'Open with Ctrl+Alt+Space'; on = 'On'; off = 'Off'; show = 'Show'
@@ -2693,7 +2695,11 @@ function Add-Section([string]$t) {
     if ($script:sy -gt 100) { $pSet.Controls.Add((New-Object Windows.Forms.Label -Property @{ Left = $sx; Top = $script:sy - 18; Width = $cx + $cw - $sx; Height = 1; BackColor = $pal.line })) }
     $pSet.Controls.Add((New-Text $t $sx $script:sy $fCap $pal.muted)); $script:sy += 30
 }
-function Add-Row([string]$label, [scriptblock]$make, [int]$h = 46) { $pSet.Controls.Add((New-Text $label $sx ($script:sy + 7))); & $make $script:sy; $script:sy += $h }
+function Add-Row([string]$label, [scriptblock]$make, [int]$h = 46) {
+    $n = $pSet.Controls.Count; $pSet.Controls.Add((New-Text $label $sx ($script:sy + 7))); & $make $script:sy; $script:sy += $h
+    # ekran okuyucu yalnız "Açık" değil "Tepsi: Açık" desin
+    for ($n++; $n -lt $pSet.Controls.Count; $n++) { $c = $pSet.Controls[$n]; if ($c -is [ClButton]) { $c.AccessibleName = "${label}: $(if ($c.AccessibleName) { $c.AccessibleName } else { $c.Text })" } }
+}
 $restart = { Restart-Panel '-Settings' }
 
 Add-Section $L.secLook
@@ -2719,6 +2725,13 @@ $startLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Claunchpad.lnk'
 Add-Row $L.startup { param($y) New-Choice $pSet $cx $y $cw $onOff $(if (Test-Path -LiteralPath $startLnk) { '1' } else { '0' }) { param($v)
     if ($v -eq '1') { Set-PanelLnk $startLnk '-Tray' }
     else { Remove-Item -LiteralPath $startLnk -ErrorAction SilentlyContinue } } }
+$sy += 22
+Add-Section $L.secPat
+Add-Row $L.pParLbl { param($y) New-Choice $pSet $cx $y $cw @(1..5 | ForEach-Object { , @("$_", "$_") }) (Get-PatrolMax) { param($v) Set-Pref PatrolParallel $v } }
+Add-Row $L.pUntilLbl { param($y) $u = Get-PatrolUntil (Get-Pref PatrolUntil); $u = $(if ($u) { $u.ToString('HH:mm') } else { '' })
+    $o = @('05:00', '07:30', '09:00') + $u | Where-Object { $_ } | Sort-Object -Unique   # elle verilmiş başka saat de seçenek olarak görünür
+    New-Choice $pSet $cx $y $cw (@(, @('', $L.off)) + @($o | ForEach-Object { , @($_, $_) })) $u { param($v) Set-Pref PatrolUntil $v } } 40
+$pSet.Controls.Add((New-Text $L.pParNote $cx $sy $fSub $pal.muted)); $sy += [int](40 * $scale)
 $sy += 22
 Add-Section $L.secGen
 Add-Row $L.language { param($y) New-Choice $pSet $cx $y $cw @(@('tr', 'Türkçe'), @('en', 'English')) $lang { param($v) if ($v -ne $lang) { Set-Pref Lang $v; & $restart } } }   # dil: yeniden başlat, tek tek güncellemekten basit
