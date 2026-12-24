@@ -45,6 +45,15 @@ If you use Claude Code on Windows, you probably start every session the same way
   <img src="docs/viewer-en.png" width="720" alt="Viewer: images, videos and PDFs from all projects, newest first">
 </p>
 
+## New in the repository (not released yet)
+
+- **Ideas.** The **Ideas** button opens your notes from saved Instagram and X posts. Filter them, send one to a project, mark it done. Collecting them needs Python; see [`fikir-defteri/`](fikir-defteri/).
+- **Patrol leaves the original repository alone.** Git worktrees store absolute paths, so a commit in the patrol's copy could land in your original repository. Links are now redirected to the copy, or cut if they point outside the project.
+- **Patrol runs without connectors.** MCP servers (mail, calendar, payments…) and the Chrome connection are off during a patrol, and the guard blocks them too.
+- **Patrol continues after a usage limit.** It resumes the same conversation instead of starting the step again, and a temporary server error no longer counts as a used-up account.
+- **Your own edits win.** If you change the same files or commit while the patrol is running, nothing is written; the result waits for your review.
+- **Several projects at once (experimental, off by default).** See [below](#several-projects-at-once-experimental).
+
 ## What's new in 2.3
 
 2.3.1: the viewer window has its own icon (Claude + ▶) in the title bar and taskbar, and the self-tests also pass when the folder is extracted under `%TEMP%`.
@@ -110,6 +119,21 @@ Be aware: inside its copy, Claude runs without permission prompts and can run pr
 
 Priority per project (*Focus / High / Medium / Low / Skip*) sets the model and the time budget. Right-click the Patrol button to open the last briefing or the patrol folder. Headless: `panel.ps1 -Patrol`. When it finishes on its own, the computer goes to sleep (not when you stop it).
 
+#### Several projects at once (experimental)
+Off unless you turn it on in PowerShell:
+
+```powershell
+$k = 'HKCU:\Software\Claunchpad'
+Set-ItemProperty $k PatrolParallel 3        # projects at the same time, 2 to 5 (1 = one by one)
+Set-ItemProperty $k PatrolPerAcc 2          # at most this many per Claude account
+Set-ItemProperty $k PatrolUntil '07:30'     # optional: start no new project after this time
+```
+
+- The morning briefing becomes one page that updates while the patrol runs.
+- Each project stays on its own Claude account. When that account hits its limit, its projects wait for the reset and then continue.
+- It uses up your plan's limit faster. Start with 2.
+- New projects wait while less than 3 GB of memory is free.
+
 ### Viewer
 **Viewer** (bottom bar) opens one window with every image, video, audio file and PDF in your projects (plus Desktop and Downloads), newest first. New files appear by themselves, marked NEW.
 
@@ -143,7 +167,7 @@ Delete the Claunchpad folder, the `Claunchpad` desktop shortcut, the `Claude - *
 
 - `panel.ps1`: the whole app (WinForms on Windows PowerShell 5.1). Save it as **UTF-8 with BOM**, otherwise PowerShell 5.1 garbles non-ASCII text.
 - `. .\panel.ps1 -NoUI` loads the functions without opening the window.
-- Tests: `powershell -File tests\patrol.test.ps1` (write-back, junction safety, guard hook) and `powershell -File tests\viewer.test.ps1` (viewer server, Stop hook path finding).
+- Tests: `powershell -File tests\patrol.test.ps1` (write-back, junction safety, guard hook), `powershell -File tests\patrol-run.test.ps1` (git links, limits, resuming, parallel runs with a fake `claude`) and `powershell -File tests\viewer.test.ps1` (viewer server, Stop hook path finding).
 - UI strings live in the `$L` table, Turkish and English side by side. PRs adding languages are welcome.
 
 ---
@@ -163,6 +187,8 @@ Delete the Claunchpad folder, the `Claunchpad` desktop shortcut, the `Claude - *
 - Projeler masaüstünde `Claude - <ad>` kısayolu olarak durur; panel kapalıyken de çalışır.
 - **Oynatıcı**: projelerdeki görsel, video, ses ve PDF'ler tek pencerede, en yenisi üstte. Claude cevabında bir dosyanın adını geçirince kendiliğinden açılır: tam yol, projeye göre yol, Git Bash yolu (`/c/...`) ya da son 2 saatte değişmiş dosyanın yalnızca adı yeter. Dosya adına göre ara (Ctrl+F), Enter ile varsayılan uygulamada aç. Devriyede açılmaz.
 - **Devriye**: gece projelerde sırayla gözetimsiz Claude çalıştırır. Önce yedek alınır, Claude kopyada çalışır; ikinci bir kontrol `VERDICT: OK` derse yalnızca yeni ve değişen dosyalar projeye yazılır. **Projelerinde hiçbir dosya silinmez ya da taşınmaz.** Her araç çağrısında çalışan kanca silme/taşımayı, push/yayın/deploy'u, bağlantı (junction/symlink) oluşturmayı, orijinal projeye komutla erişmeyi ve kopya dışına yazmayı engeller; kanca denetleyemezse çağrıyı engeller. Bitince bilgisayar uyur, sabah briefing açılır. Not: kopyanın içinde Claude izin sormadan program çalıştırabilir ve ağa çıkabilir; kanca bir güvenlik ağıdır, tam bir yalıtım (sandbox) değildir.
+- **Henüz yayınlanmayan yenilikler**: **Fikirler** düğmesi, Instagram ve X'te kaydettiklerinden çıkan notları gösterir. Devriyede bağlayıcılar (MCP) kapalıdır, limit dolunca aynı konuşma kaldığı yerden sürer, git worktree'lerde asıl depoya yazılmaz. Devriye sürerken aynı dosyaları sen de değiştirdiysen hiçbir şey yazılmaz, sonuç incelemeni bekler.
+- **Aynı anda birden çok proje (deneysel, kapalı)**: PowerShell'de `Set-ItemProperty HKCU:\Software\Claunchpad PatrolParallel 3` ile açılır (2-5; 1 = sırayla). Hesap başına sınır `PatrolPerAcc` (varsayılan 2), yeni proje başlatmama saati `PatrolUntil` (ör. `07:30`). Limiti daha hızlı tüketir, 2 ile başla.
 
 <p align="center">
   <img src="docs/viewer-tr.png" width="600" alt="Oynatıcı">

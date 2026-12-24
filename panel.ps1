@@ -215,6 +215,7 @@ $L = @{
     pApply = 'Kontrol onaylarsa bu klasör projeye kendiliğinden işlenir (DEVRIYE-RAPOR.md ve DEVRIYE-SORUNLAR.md hariç); "orijinale kopyalanacaklar" listesi gerekmez. Yalnızca yeni ve değişen dosyalar işlenir; silme ve taşıma projeye hiç yansımaz. Geçici dosyalar için TEMP kullan; TEMP bu devriyenin klasörüne yönlendirildi.'
     pPrompt = "DEVRİYE MODU. Kullanıcı uyuyor: hiçbir soru sorma, onay bekleme, proaktif çalış. Bu klasör projenin devriye için alınmış kopyası; yalnızca bu klasörün içinde çalış, orijinal projeye ({0}) ve klasör dışındaki hiçbir şeye yazma. Sırayla: 1) En son nerede kalındığını, kullanıcının ne istediğini ve planda neler olduğunu çıkar (önceki konuşmalar, git log, README, CLAUDE.md, TODO/plan notları). 2) Dosya silme, taşıma ya da yeniden adlandırma yapma (engellidir, projeye hiçbir silme yansımaz); gereksiz bulduğun dosyaları ve klasör düzeni önerini raporda 'Silinmesi önerilenler' başlığı altında yaz, kararı kullanıcı verir. 3) Hazır bekleyen işleri yap: metni/içeriği hazır video, uygulanmayı bekleyen geri bildirim, gereken güncelleme ve build. Dışarıya giden ya da geri alınamayan işleri (push, deploy, mağazaya yükleme, e-posta, ödeme, paylaşım) YAPMA; hazırla ve raporda belirt. 4) Projeyi iyileştir: hataları düzelt, eksikleri tamamla, kaliteyi artır (davranışı bozmadan). 5) Gelecek adımları planla. Önceki devriyelerin raporları {1} altındaki tarihli klasörlerde ({2}\DEVRIYE-RAPOR.md; işlenmemişse {2}\calisma\DEVRIYE-RAPOR.md); yalnızca oku. Sonunda bu klasöre DEVRIYE-RAPOR.md yaz (Türkçe): bitenler, geliştirilenler, kullanıcının kararını bekleyenler, gelecek adımlar. Çalışırken karşılaştığın genel hataları ve eksikleri (kırık build, eksik araç/erişim, belirsiz istek, devriyenin kendisindeki aksaklıklar) DEVRIYE-SORUNLAR.md dosyasına madde madde yaz."
     pVerify = "DEVRİYE KONTROLÜ. Bu klasör, {0} projesinin devriye sırasında değiştirilmiş kopyası; değişmemiş hali {1} klasöründe. İkisini karşılaştır (dosya listesi, git diff, önemli dosyalar). Veri kaybı, silinmiş ya da bozulmuş önemli dosya, çalışmayan kod/build, açığa çıkmış sır gibi bir sorun var mı bak; küçük sorunları bu klasörde düzelt. Soru sorma; bu klasör dışında hiçbir şeye yazma. Sonunda DEVRIYE-RAPOR.md dosyasının en altına kısa kontrol notunu ve tek başına şu satırlardan birini ekle: VERDICT: OK  ya da  VERDICT: REJECT - <neden>"
+    noClaudeAsk = 'Kurduktan sonra paneli kapatıp yeniden aç. Yine de terminal açılsın mı?'
     pResume = 'Oturum kesilmişti (kullanım limiti ya da geçici hata), şimdi yeniden açıldı. Kaldığın yerden sürdür, bitenleri baştan yapma. Görev aynen geçerli:'
     pGitCut = 'Git bağlantısı ({0}) proje klasörünün dışındaki bir depoyu gösteriyor. Asıl depoya yazılmasın diye kopyada kesildi; o klasörde git bu devriyede çalışmadı.'
     pClash = 'Devriye sürerken sen de aynı dosyaları ya da git geçmişini değiştirdin ({0}); üzerine yazılmadı. Devriyenin sonucu: {1}'
@@ -287,6 +288,7 @@ $L = @{
     pApply = 'If the check approves, this folder is applied to the project automatically (except DEVRIYE-RAPOR.md and DEVRIYE-SORUNLAR.md); no "files to copy to the original" list is needed. Only new and changed files are applied; deletes and moves never reach the project. Use TEMP for temporary files; TEMP points into this patrol''s folder.'
     pPrompt = "PATROL MODE. The user is asleep: ask no questions, wait for no approval, work proactively. This folder is a patrol copy of the project; work only inside it and never write to the original project ({0}) or anything outside this folder. In order: 1) Work out where things were left off, what the user wants and what was planned (past conversations, git log, README, CLAUDE.md, TODO/plan notes). 2) Do not delete, move or rename files (blocked; no delete ever reaches the project); list files you find useless and folder layout suggestions in the report under 'Suggested for removal', the user decides. 3) Do the work that is ready: videos whose script/content is ready, feedback waiting to be applied, needed updates and builds. Do NOT do anything outbound or irreversible (push, deploy, store upload, email, payment, posting); prepare it and note it in the report. 4) Improve the project: fix bugs, fill gaps, raise quality (without breaking behavior). 5) Plan the next steps. Reports of earlier patrols are in the dated folders under {1} ({2}\DEVRIYE-RAPOR.md; if not applied, {2}\calisma\DEVRIYE-RAPOR.md); read only. Finally write DEVRIYE-RAPOR.md in this folder: done, improved, waiting for the user's decision, next steps. List the general errors and gaps you hit while working (broken build, missing tool/access, unclear request, problems with the patrol itself) as bullets in DEVRIYE-SORUNLAR.md."
     pVerify = "PATROL CHECK. This folder is a copy of the project {0} changed during the patrol; the unchanged version is in {1}. Compare them (file list, git diff, key files). Look for data loss, deleted or corrupted important files, broken code/build, exposed secrets; fix small issues in this folder. Ask no questions; write nothing outside this folder. Finally append a short check note to the bottom of DEVRIYE-RAPOR.md and, on its own line, one of: VERDICT: OK  or  VERDICT: REJECT - <reason>"
+    noClaudeAsk = 'After installing it, close and reopen the panel. Open a terminal anyway?'
     pResume = 'The session was interrupted (usage limit or a temporary error) and is open again. Continue where you left off, do not redo finished work. The task still stands:'
     pGitCut = 'A git link ({0}) points to a repository outside the project folder. It was cut in the copy so nothing is written to the original repository; git did not work in that folder during this patrol.'
     pClash = 'You changed the same files or the git history while the patrol was running ({0}); nothing was overwritten. The patrol result: {1}'
@@ -598,6 +600,8 @@ function Find-Moved([string]$old) {
 function Start-Claude([string]$dir, [string]$name, [string]$flags, [int]$acc, [int]$tab, $col) {
     Start-Claudes @([pscustomobject]@{ Dir = $dir; Name = $name; Flags = $flags; Acc = $acc; Tab = $tab; Col = $col })
 }
+# claude yoksa boş terminalde "komut tanınmıyor" yerine açıklama. Engellemez, sorar: claude yalnızca PowerShell profilinde tanımlı olabilir
+function Test-ClaudeReady([scriptblock]$ask) { [bool](Get-Command claude -ErrorAction SilentlyContinue) -or [bool](& $ask "$($L.noClaude)`n`n$($L.noClaudeAsk)") }
 # birden çok proje: Windows Terminal'de tek komutla, aynı pencerede sırayla sekme (ayrı ayrı başlatınca pencereler karışıyor)
 function Start-Claudes($items) {
     # PATH'te WindowsApps yoksa (bazı sistemlerde siliniyor) wt.exe takma adını doğrudan bul
@@ -2440,14 +2444,15 @@ $eAdd.Add_Click({ $bAdd.PerformClick() }); $eNew.Add_Click({ $bNew.PerformClick(
 $list.Controls.AddRange(@($eAdd, $eNew))
 
 function Get-Flags($it) { $v = Get-Pref "Mode:$($it.Name)"; if ($null -ne $v) { [string]$v } else { $openFlags } }   # projeye özel, yoksa genel ayar
+$askClaude = { param($m) [Windows.Forms.MessageBox]::Show($f, $m, 'Claunchpad', 'YesNo', 'Warning') -eq 'Yes' }
 function Open-Claude($it, $flags) {
-    if (-not $it -or -not $it.Exists) { return }
+    if (-not $it -or -not $it.Exists -or -not (Test-ClaudeReady $askClaude)) { return }
     if ($null -eq $flags) { $flags = Get-Flags $it }
     Start-Claude $it.Dir $it.Name $flags $it.Acc $it.Tab $it.Col
     $launched[$it.Lnk] = Get-Date; $it.Last = Get-Date; $list.Invalidate()
 }
 function Open-Many($items) {
-    $items = @($items | Where-Object Exists); if (-not $items) { return }
+    $items = @($items | Where-Object Exists); if (-not $items -or -not (Test-ClaudeReady $askClaude)) { return }
     if ($items.Count -gt 6 -and [Windows.Forms.MessageBox]::Show($f, ($L.openAllAsk -f $items.Count), $L.openAll, 'YesNo') -ne 'Yes') { return }
     Start-Claudes @($items | ForEach-Object { [pscustomobject]@{ Dir = $_.Dir; Name = $_.Name; Flags = (Get-Flags $_); Acc = $_.Acc; Tab = $_.Tab; Col = $_.Col } })
     foreach ($it in $items) { $launched[$it.Lnk] = Get-Date; $it.Last = Get-Date }; $list.Invalidate()

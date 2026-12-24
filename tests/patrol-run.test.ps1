@@ -46,6 +46,10 @@ Check 'e-posta: bozuk dosyada boş' (-not (Get-AccEmail 2))
 [IO.File]::WriteAllText("$t\acc2\.claude.json", '{"oauthAccount":{"emailAddress":"b@example.invalid"}}')
 Check 'e-posta: boş sonuç önbelleğe girmedi' ((Get-AccEmail 2) -eq 'b@example.invalid')
 
+# ---------- claude kurulu değilse ----------
+$pk = $env:PATH; $env:PATH = "$env:SystemRoot\System32"; $script:asked = ''
+$no = Test-ClaudeReady { param($m) $script:asked = $m; $false }; $yes = Test-ClaudeReady { $true }; $env:PATH = $pk
+Check 'claude yoksa: kurulum adresiyle sorar, yanıta uyar' (-not $no -and $yes -and $asked -match 'https://claude.com/claude-code')
 # ---------- özet ve bitiş saati ----------
 $bad = foreach ($v in $null, '', 'x', 0) { $prefs['PatrolParallel'] = $v; Get-PatrolMax }; $prefs['PatrolParallel'] = 9
 Check 'paralel ayar: en çok 5, bozuk ya da boşsa 1' ((Get-PatrolMax) -eq 5 -and ($bad -join '') -eq '1111')
