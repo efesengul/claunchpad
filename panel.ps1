@@ -9,8 +9,9 @@
 # panel.ps1 -View [-Open <dosya>] [-Proj <proje>] -> oynatıcı: projelerde üretilen görsel/video/PDF'ler tek pencerede
 # panel.ps1 -ViewHook -> Claude'un Stop kancası: cevapta adı geçen görsel/video/PDF'leri oynatıcıda açar
 # panel.ps1 -IdeasHost -> Fikirler (fikir defteri) sayfasının yerel sunucusu; panelin Fikirler düğmesi başlatır
+# panel.ps1 -Sync [-Proj <ad>|*] -> GitHub'da olup bu bilgisayarda olmayan projeleri listeler; -Proj ile klonlayıp panele ekler
 # panel.ps1 -PatrolJob <iş dosyası> -> paralel devriyede tek projenin süreci; Start-ParallelPatrol başlatır
-param([switch]$NoUI, [switch]$Install, [switch]$Settings, [switch]$Tray, [switch]$Patrol, [switch]$Guard, [switch]$View, [switch]$ViewHost, [switch]$ViewHook, [switch]$IdeasHost, [string]$PatrolJob, [string]$Open, [string]$Proj, [string]$Transcript, [string]$Cwd)
+param([switch]$NoUI, [switch]$Install, [switch]$Settings, [switch]$Tray, [switch]$Patrol, [switch]$Guard, [switch]$View, [switch]$ViewHost, [switch]$ViewHook, [switch]$IdeasHost, [string]$PatrolJob, [switch]$Sync, [string]$Open, [string]$Proj, [string]$Transcript, [string]$Cwd)
 
 # Claude'un son cevabında (son kullanıcı mesajından beri) geçen ve var olan medya dosyaları, geçiş sırasıyla
 $mediaRx = 'png|jpe?g|gif|webp|bmp|svg|avif|mp4|webm|mov|m4v|mkv|ogv|mp3|wav|m4a|ogg|flac|aac|pdf'
@@ -215,6 +216,8 @@ $L = @{
     pApply = 'Kontrol onaylarsa bu klasör projeye kendiliğinden işlenir (DEVRIYE-RAPOR.md ve DEVRIYE-SORUNLAR.md hariç); "orijinale kopyalanacaklar" listesi gerekmez. Yalnızca yeni ve değişen dosyalar işlenir; silme ve taşıma projeye hiç yansımaz. Geçici dosyalar için TEMP kullan; TEMP bu devriyenin klasörüne yönlendirildi.'
     pPrompt = "DEVRİYE MODU. Kullanıcı uyuyor: hiçbir soru sorma, onay bekleme, proaktif çalış. Bu klasör projenin devriye için alınmış kopyası; yalnızca bu klasörün içinde çalış, orijinal projeye ({0}) ve klasör dışındaki hiçbir şeye yazma. Sırayla: 1) En son nerede kalındığını, kullanıcının ne istediğini ve planda neler olduğunu çıkar (önceki konuşmalar, git log, README, CLAUDE.md, TODO/plan notları). 2) Dosya silme, taşıma ya da yeniden adlandırma yapma (engellidir, projeye hiçbir silme yansımaz); gereksiz bulduğun dosyaları ve klasör düzeni önerini raporda 'Silinmesi önerilenler' başlığı altında yaz, kararı kullanıcı verir. 3) Hazır bekleyen işleri yap: metni/içeriği hazır video, uygulanmayı bekleyen geri bildirim, gereken güncelleme ve build. Dışarıya giden ya da geri alınamayan işleri (push, deploy, mağazaya yükleme, e-posta, ödeme, paylaşım) YAPMA; hazırla ve raporda belirt. 4) Projeyi iyileştir: hataları düzelt, eksikleri tamamla, kaliteyi artır (davranışı bozmadan). 5) Gelecek adımları planla. Önceki devriyelerin raporları {1} altındaki tarihli klasörlerde ({2}\DEVRIYE-RAPOR.md; işlenmemişse {2}\calisma\DEVRIYE-RAPOR.md); yalnızca oku. Sonunda bu klasöre DEVRIYE-RAPOR.md yaz (Türkçe): bitenler, geliştirilenler, kullanıcının kararını bekleyenler, gelecek adımlar. Çalışırken karşılaştığın genel hataları ve eksikleri (kırık build, eksik araç/erişim, belirsiz istek, devriyenin kendisindeki aksaklıklar) DEVRIYE-SORUNLAR.md dosyasına madde madde yaz."
     pVerify = "DEVRİYE KONTROLÜ. Bu klasör, {0} projesinin devriye sırasında değiştirilmiş kopyası; değişmemiş hali {1} klasöründe. İkisini karşılaştır (dosya listesi, git diff, önemli dosyalar). Veri kaybı, silinmiş ya da bozulmuş önemli dosya, çalışmayan kod/build, açığa çıkmış sır gibi bir sorun var mı bak; küçük sorunları bu klasörde düzelt. Soru sorma; bu klasör dışında hiçbir şeye yazma. Sonunda DEVRIYE-RAPOR.md dosyasının en altına kısa kontrol notunu ve tek başına şu satırlardan birini ekle: VERDICT: OK  ya da  VERDICT: REJECT - <neden>"
+    syNoGh = 'GitHub CLI (gh) bulunamadı. Kur: https://cli.github.com'; syLogin = 'GitHub depoları okunamadı. Oturum aç: gh auth login'; syFail = 'Klonlanamadı: {0}'; syNone = 'GitHub''daki bütün projelerin bu bilgisayarda var.'
+    syHow = '{0} proje bu bilgisayarda yok. Almak için: panel.ps1 -Sync -Proj <ad>  (hepsi: -Proj *)'; syWhich = 'Listede yok: {0}'; syDone = 'Panele eklendi: {0}'
     noClaudeAsk = 'Kurduktan sonra paneli kapatıp yeniden aç. Yine de terminal açılsın mı?'
     pResume = 'Oturum kesilmişti (kullanım limiti ya da geçici hata), şimdi yeniden açıldı. Kaldığın yerden sürdür, bitenleri baştan yapma. Görev aynen geçerli:'
     pGitCut = 'Git bağlantısı ({0}) proje klasörünün dışındaki bir depoyu gösteriyor. Asıl depoya yazılmasın diye kopyada kesildi; o klasörde git bu devriyede çalışmadı.'
@@ -288,6 +291,8 @@ $L = @{
     pApply = 'If the check approves, this folder is applied to the project automatically (except DEVRIYE-RAPOR.md and DEVRIYE-SORUNLAR.md); no "files to copy to the original" list is needed. Only new and changed files are applied; deletes and moves never reach the project. Use TEMP for temporary files; TEMP points into this patrol''s folder.'
     pPrompt = "PATROL MODE. The user is asleep: ask no questions, wait for no approval, work proactively. This folder is a patrol copy of the project; work only inside it and never write to the original project ({0}) or anything outside this folder. In order: 1) Work out where things were left off, what the user wants and what was planned (past conversations, git log, README, CLAUDE.md, TODO/plan notes). 2) Do not delete, move or rename files (blocked; no delete ever reaches the project); list files you find useless and folder layout suggestions in the report under 'Suggested for removal', the user decides. 3) Do the work that is ready: videos whose script/content is ready, feedback waiting to be applied, needed updates and builds. Do NOT do anything outbound or irreversible (push, deploy, store upload, email, payment, posting); prepare it and note it in the report. 4) Improve the project: fix bugs, fill gaps, raise quality (without breaking behavior). 5) Plan the next steps. Reports of earlier patrols are in the dated folders under {1} ({2}\DEVRIYE-RAPOR.md; if not applied, {2}\calisma\DEVRIYE-RAPOR.md); read only. Finally write DEVRIYE-RAPOR.md in this folder: done, improved, waiting for the user's decision, next steps. List the general errors and gaps you hit while working (broken build, missing tool/access, unclear request, problems with the patrol itself) as bullets in DEVRIYE-SORUNLAR.md."
     pVerify = "PATROL CHECK. This folder is a copy of the project {0} changed during the patrol; the unchanged version is in {1}. Compare them (file list, git diff, key files). Look for data loss, deleted or corrupted important files, broken code/build, exposed secrets; fix small issues in this folder. Ask no questions; write nothing outside this folder. Finally append a short check note to the bottom of DEVRIYE-RAPOR.md and, on its own line, one of: VERDICT: OK  or  VERDICT: REJECT - <reason>"
+    syNoGh = 'GitHub CLI (gh) not found. Install it: https://cli.github.com'; syLogin = 'Could not read your GitHub repositories. Sign in: gh auth login'; syFail = 'Could not clone: {0}'; syNone = 'Every project on your GitHub is already on this computer.'
+    syHow = '{0} projects are not on this computer. To get one: panel.ps1 -Sync -Proj <name>  (all: -Proj *)'; syWhich = 'Not in the list: {0}'; syDone = 'Added to the panel: {0}'
     noClaudeAsk = 'After installing it, close and reopen the panel. Open a terminal anyway?'
     pResume = 'The session was interrupted (usage limit or a temporary error) and is open again. Continue where you left off, do not redo finished work. The task still stands:'
     pGitCut = 'A git link ({0}) points to a repository outside the project folder. It was cut in the copy so nothing is written to the original repository; git did not work in that folder during this patrol.'
@@ -599,6 +604,29 @@ function Find-Moved([string]$old) {
 
 function Start-Claude([string]$dir, [string]$name, [string]$flags, [int]$acc, [int]$tab, $col) {
     Start-Claudes @([pscustomobject]@{ Dir = $dir; Name = $name; Flags = $flags; Acc = $acc; Tab = $tab; Col = $col })
+}
+# ---------- başka bilgisayardaki projeler (panel.ps1 -Sync) ----------
+# GitHub deposu olup bu bilgisayarın panelinde olmayanları listeler; -Proj ile seçileni (ya da * ile hepsini) klonlar ve panele ekler. Hiçbir şey göndermez
+function Get-RepoKey([string]$url) { if ($url -match '^(?:https?://|ssh://|git@)(?:[^@/\s]+@)?([^/:\s]+)[/:]([^/\s]+)/([^/\s]+?)(?:\.git)?/?\s*$') { "$($Matches[1])/$($Matches[2])/$($Matches[3])".ToLowerInvariant() } }
+function Get-OriginKey([string]$dir) { $c = Join-Path $dir '.git\config'
+    if ([IO.File]::Exists($c)) { $m = [regex]::Match([IO.File]::ReadAllText($c), '(?m)^\[remote "origin"\][^\[]*?^\s*url\s*=\s*(\S+)'); if ($m.Success) { Get-RepoKey $m.Groups[1].Value } } }
+function Get-MissingRepos {
+    if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw $L.syNoGh }
+    $txt = (& gh repo list --limit 500 --json nameWithOwner,url,pushedAt,isArchived) -join "`n"; if ($LASTEXITCODE) { throw $L.syLogin }
+    $have = @(Get-Items | Where-Object Exists | ForEach-Object { Get-OriginKey $_.Dir })
+    ConvertFrom-Json $txt | ForEach-Object { $_ } | Where-Object { -not $_.isArchived -and $have -notcontains (Get-RepoKey $_.url) } | Sort-Object pushedAt -Descending
+}
+function Import-Repo($r) {
+    $dir = Join-Path $projRoot ($r.nameWithOwner -split '/')[1]
+    if (-not (Test-Path -LiteralPath $dir)) { $null = New-Item -ItemType Directory -Force $projRoot; & gh repo clone $r.nameWithOwner $dir; if ($LASTEXITCODE) { throw ($L.syFail -f $r.nameWithOwner) } }
+    elseif ((Get-OriginKey $dir) -ne (Get-RepoKey $r.url)) { throw ($L.already -f $dir) }   # aynı adlı başka klasöre dokunma; zaten bu depoysa yalnız panele ekle
+    Set-Shortcut $dir '' 0
+}
+function Sync-Repos([string]$pick) {
+    $miss = @(Get-MissingRepos); if (-not $miss) { Write-Host $L.syNone; return }
+    if (-not $pick) { foreach ($r in $miss) { Write-Host ('  {0}  {1}' -f ([datetime]$r.pushedAt).ToString('yyyy-MM-dd'), $r.nameWithOwner) }; Write-Host ($L.syHow -f $miss.Count); return }
+    $sel = @($miss | Where-Object { $pick -eq '*' -or $_.nameWithOwner -eq $pick -or ($_.nameWithOwner -split '/')[1] -eq $pick }); if (-not $sel) { Write-Host ($L.syWhich -f $pick) -ForegroundColor Yellow; return }
+    foreach ($r in $sel) { try { Import-Repo $r; Write-Host ($L.syDone -f $r.nameWithOwner) } catch { Write-Host "$_" -ForegroundColor Yellow } }
 }
 # claude yoksa boş terminalde "komut tanınmıyor" yerine açıklama. Engellemez, sorar: claude yalnızca PowerShell profilinde tanımlı olabilir
 function Test-ClaudeReady([scriptblock]$ask) { [bool](Get-Command claude -ErrorAction SilentlyContinue) -or [bool](& $ask "$($L.noClaude)`n`n$($L.noClaudeAsk)") }
@@ -1876,6 +1904,7 @@ if ($Install) {
 
 if ($Patrol) { Start-Patrol; return }
 if ($PatrolJob) { Invoke-PatrolJob $PatrolJob; return }
+if ($Sync) { Sync-Repos $Proj; return }
 if ($ViewHost) { Start-ViewerHost $Open $Proj; return }
 if ($IdeasHost) { Start-IdeasHost; return }
 if ($View) { Open-Viewer $Open $Proj; return }
