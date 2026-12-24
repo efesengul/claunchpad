@@ -920,8 +920,10 @@ function Get-PatrolClash([string]$dir, [string]$bak, [string]$work) {
 # Copy-Tree'nin kopyalayacağı toplam bayt (robocopy /L: hiçbir şey yazmadan sayar)
 # shortcut: İngilizce robocopy özetindeki "Bytes" satırını okur; Türkçe Windows'ta 0 döner ve yer kontrolü gevşer, o zaman /UNILOG + ölçüm gerekir
 function Get-TreeBytes([string]$dir) {
-    $s = robocopy $dir "$env:TEMP\_claunchpad_none" /L /E /XJ /BYTES /R:0 /W:0 /NJH /NFL /NDL /NP /XD @patrolSkip | Select-String '^\s*Bytes\s*:\s*(\d+)'
-    [double]$(if ($s) { $s.Matches[0].Groups[1].Value } else { 0 })
+    # özet satırları Windows'un dilinde yazılır (Bytes, Bayt, Octets…): ada değil sıraya bakılır; klasör, dosya, bayt
+    $s = @(robocopy $dir "$env:TEMP\_claunchpad_none" /L /E /XJ /BYTES /R:0 /W:0 /NJH /NFL /NDL /NP /XD @patrolSkip | Select-String '^[^:]+:\s*(\d+)(?:\s+\d+){5}\s*$')
+    if ($s.Count -lt 3) { throw "robocopy: $dir" }   # boyut bilinmiyorsa 0 sayıp yer denetimini boşa çıkarma
+    [double]$s[2].Matches[0].Groups[1].Value
 }
 function Copy-Tree([string]$from, [string]$to) {
     $null = robocopy $from $to /E /XJ /R:1 /W:1 /NJH /NJS /NFL /NDL /NP /XD @patrolSkip

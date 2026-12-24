@@ -167,6 +167,9 @@ if ($kid -and -not $kid.HasExited) { $kid.Kill() }
 Microsoft.PowerShell.Management\Remove-Item function:Start-Process; ${function:Write-PatrolHtml} = $realHtml; $prefs.Clear()
 
 # ---------- disk sırası ----------
+$gb = Get-TreeBytes "$t\p1"; $sum = (Get-ChildItem "$t\p1" -Recurse -File -Force | Measure-Object Length -Sum).Sum
+$tr = & { function robocopy { '', '------', '', '   Toplam  Kopyalanan  Atlanan', '  Dizin :  3  3  0  0  0  0', '  Dosya :  7  7  0  0  0  0', '   Bayt :  46085  46085  0  0  0  0', '  Süre :  0:00:00  0:00:00  0:00:00  0:00:00' }; Get-TreeBytes 'C:\x' }
+Check 'boyut: gerçek klasör doğru, robocopy başka dilde yazsa da okunur' ($gb -eq $sum -and $sum -gt 0 -and $tr -eq 46085)
 $keep = New-Object Threading.Mutex $false, $diskMutex   # tutamak açık kalsın ki yarıda ölen sürecin bıraktığı durum görülsün
 $kidRun = { param($c) (Start-Process powershell.exe -WindowStyle Hidden -Wait -PassThru -ArgumentList "-NoProfile -Command `"`$m = New-Object Threading.Mutex `$false, '$diskMutex'; $c`"").ExitCode }
 $null = & $kidRun '$null = $m.WaitOne(); [Environment]::Exit(0)'
