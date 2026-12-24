@@ -225,7 +225,7 @@ $L = @{
     pGitCut = 'Git bağlantısı ({0}) proje klasörünün dışındaki bir depoyu gösteriyor. Asıl depoya yazılmasın diye kopyada kesildi; o klasörde git bu devriyede çalışmadı.'
     pClash = 'Devriye sürerken sen de aynı dosyaları ya da git geçmişini değiştirdin ({0}); üzerine yazılmadı. Devriyenin sonucu: {1}'
     pPar = 'Aynı anda başka projeler de bu bilgisayarda çalışıyor: sunucular için yalnızca {0}-{1} portlarını kullan, yalnızca kendi başlattığın süreçleri PID ile kapat, ağır testleri en çok 2 işçiyle koş.'
-    pStates = 'Sırada|Çalışıyor|Projeye işlendi|İncelemeni bekliyor|Hata, proje değişmedi|Boş proje|Atlandı|Yarım yazıldı, kontrol et'; pPart = 'Projeye yazma yarıda kaldı ({0}); proje eski ve yeni dosyaları karışık içeriyor olabilir. Eski hali: {1} · yeni hali: {2}'; pOrphan = 'Devriyenin ana süreci kapandı'; pCols = 'Proje|Durum|Şu an / sonuç'; pUpd = 'Güncelleme: {0}'; pNoRep = 'Rapor yazılmadı.'
+    pStates = 'Sırada|Çalışıyor|Projeye işlendi|İncelemeni bekliyor|Hata, proje değişmedi|Boş proje|Atlandı|Yarım yazıldı, kontrol et'; pPart = 'Projeye yazma yarıda kaldı ({0}); proje eski ve yeni dosyaları karışık içeriyor olabilir. Eski hali: {1} · yeni hali: {2}'; pPreV = 'kontrolden önce yazılmış'; pOrphan = 'Devriyenin ana süreci kapandı'; pCols = 'Proje|Durum|Şu an / sonuç'; pUpd = 'Güncelleme: {0}'; pNoRep = 'Rapor yazılmadı.'
     pDied = 'Projenin devriye süreci beklenmedik biçimde kapandı'; pLate = 'Bitiş saati ({0}) geldi'; pAccFull = '{0} hesabının limiti doldu'
     patrolPlan = 'Sırada {0} proje var, aynı anda en çok {1} proje çalışır. Hesaplar: {2}. Öncelik seçmediğin projeler de dahildir; istemediklerini "Çalıştırma" yap. Devriye, Claude planının kullanım limitinden harcar.'
     trayShow = 'Claunchpad''i göster'; quit = 'Çıkış'; logoTip = 'Logo değiştir (tıkla ya da görsel sürükle)'; dirty = 'kaydedilmemiş değişiklik var'
@@ -302,7 +302,7 @@ $L = @{
     pGitCut = 'A git link ({0}) points to a repository outside the project folder. It was cut in the copy so nothing is written to the original repository; git did not work in that folder during this patrol.'
     pClash = 'You changed the same files or the git history while the patrol was running ({0}); nothing was overwritten. The patrol result: {1}'
     pPar = 'Other projects are running on this computer at the same time: use only ports {0}-{1} for servers, stop only processes you started yourself by PID, and run heavy tests with at most 2 workers.'
-    pStates = 'Queued|Running|Applied to the project|Waiting for your review|Error, project unchanged|Empty project|Skipped|Partly written, please check'; pPart = 'Writing to the project stopped halfway ({0}); it may contain a mix of old and new files. Previous version: {1} · new version: {2}'; pOrphan = 'The main patrol process closed'; pCols = 'Project|Status|Now / result'; pUpd = 'Updated: {0}'; pNoRep = 'No report was written.'
+    pStates = 'Queued|Running|Applied to the project|Waiting for your review|Error, project unchanged|Empty project|Skipped|Partly written, please check'; pPart = 'Writing to the project stopped halfway ({0}); it may contain a mix of old and new files. Previous version: {1} · new version: {2}'; pPreV = 'written before the check'; pOrphan = 'The main patrol process closed'; pCols = 'Project|Status|Now / result'; pUpd = 'Updated: {0}'; pNoRep = 'No report was written.'
     pDied = 'The patrol process of this project closed unexpectedly'; pLate = 'The end time ({0}) was reached'; pAccFull = '{0} hit its usage limit'
     patrolPlan = '{0} projects are queued, at most {1} at a time. Accounts: {2}. Projects without a chosen priority are included; set the ones you do not want to "Skip". The patrol uses your Claude plan''s usage limit.'
     trayShow = 'Show Claunchpad'; quit = 'Quit'; logoTip = 'Change logo (click or drop an image)'; dirty = 'uncommitted changes'
@@ -1139,6 +1139,9 @@ function Invoke-PatrolProject($it, [string]$run) {
         $model = $(if ($it.Self) { 'opus' } else { $patrolModel[$pr] })
         $script:usedAcc = -1; $err = Invoke-PatrolStep $it $work $prompt "$log-1.txt" $patrolTime[$pr] $model $L.pWrap
         $who = $model + $(if ($usedAcc -ge 0) { " · $(Get-AccLabel $usedAcc)" })
+        # onayı yalnız kontrol adımı verebilir: rapordaki önceki VERDICT satırları (işi yapanın yazdığı ya da eskiden kalan) sayılmasın
+        $rf = Join-Path $work 'DEVRIYE-RAPOR.md'
+        if (-not $err -and (Test-Path -LiteralPath $rf)) { $txt = [IO.File]::ReadAllText($rf); $new = $txt -replace '(?m)^(\W*)VERDICT:', "`$1($($L.pPreV)) VERDICT:"; if ($new -cne $txt) { [IO.File]::WriteAllText($rf, $new, (New-Object Text.UTF8Encoding $false)) } }
         if (-not $err) { $err = Invoke-PatrolStep $it $work ($L.pVerify -f $it.Dir, $bak) "$log-2.txt" 60 'sonnet' }
         $report = [string](Get-Content -LiteralPath (Join-Path $work 'DEVRIYE-RAPOR.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
         $issues = [string](Get-Content -LiteralPath (Join-Path $work 'DEVRIYE-SORUNLAR.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)

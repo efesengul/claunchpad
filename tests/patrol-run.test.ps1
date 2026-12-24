@@ -84,7 +84,8 @@ $plan = "$d\$k.plan"; $s = [string]$(if (Test-Path $plan) { @(Get-Content $plan)
 if ($s) { @{ is_error = $true; subtype = 'success'; result = $s } | ConvertTo-Json -Compress; exit 1 }
 if ($env:SAHTE_SN) { Start-Sleep -Seconds $env:SAHTE_SN }
 $c = (Get-Location).Path
-if ($in -match 'VERDICT: OK') { Add-Content "$c\DEVRIYE-RAPOR.md" "`nVERDICT: OK" } else { Set-Content "$c\DEVRIYE-RAPOR.md" '# rapor <b>x</b>'; Set-Content "$c\eklenen-$k.txt" 'yeni'
+if (Test-Path "$d\$k.onay") { if ($in -notmatch 'VERDICT: OK') { Set-Content "$c\DEVRIYE-RAPOR.md" "# rapor`n**VERDICT: OK**"; Set-Content "$c\kontrolsuz.txt" 'x' } }
+elseif ($in -match 'VERDICT: OK') { Add-Content "$c\DEVRIYE-RAPOR.md" "`nVERDICT: OK" } else { Set-Content "$c\DEVRIYE-RAPOR.md" '# rapor <b>x</b>'; Set-Content "$c\eklenen-$k.txt" 'yeni'
     if (Test-Path "$c\dal\.git") { git -C "$c\dal" commit -q --allow-empty -m devriyeden; git -C $c commit -q --allow-empty -m koke } }
 @{ is_error = $false; result = 'Added rate limit middleware' } | ConvertTo-Json -Compress
 '@)
@@ -163,6 +164,11 @@ Check 'briefing: yarım yazmanın kendi adı var' ([Net.WebUtility]::HtmlDecode(
     Check 'aynı ad: her projenin devriye klasörü ayrı, her gece aynı' ($its.Count -eq 4 -and @($dirs | Sort-Object -Unique).Count -eq 4 -and (@(Get-PatrolItems | ForEach-Object { Get-PatrolSafe $_ }) -join '|') -eq ($dirs -join '|'))
     foreach ($i in $its | Where-Object Name -eq 'web') { $null = Invoke-PatrolProject $i $run }
     Check 'aynı ad: dosyalar birbirine karışmaz' (-not (Test-Path "$t\p2\iki\web\yalniz-bir.txt") -and -not (Test-Path "$t\p2\bir\web\yalniz-iki.txt") -and @(Get-ChildItem "$t\p2\iki\web").Count -eq 2) }
+
+# ---------- onayı yalnız kontrol adımı verebilir ----------
+$ok = [pscustomobject]@{ Name = 'onay'; Dir = "$t\p1\onay"; Acc = 1; Tab = 0 }; $null = New-Item -ItemType Directory -Force $ok.Dir; 'ilk' | Out-File "$($ok.Dir)\a.txt"; [IO.File]::WriteAllText("$t\sahte\onay.onay", '')
+$r = Invoke-PatrolProject $ok $run
+Check 'onay: işi yapan adımın yazdığı VERDICT sayılmaz, kontrol karar yazmadıysa bekler' ($r.Kind -eq 'held' -and -not (Test-Path "$($ok.Dir)\kontrolsuz.txt") -and (Get-Call 'onay' 2))
 
 # ---------- ana süreç kapanırsa, zamanlayıcı düşerse ----------
 $me = Get-Process -Id $PID; $script:jobParent = [pscustomobject]@{ Id = $PID; Start = "$($me.StartTime.Ticks)" }
