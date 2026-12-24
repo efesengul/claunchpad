@@ -36,6 +36,10 @@ $dalPtr = [IO.File]::ReadAllText("$p\dal\.git"); 'yeni' | Out-File "$c\dal\yeni.
 $null = Sync-Tree $c $p @()
 Check 'geri yazma: işaretçi asıl depoyu göstermeye devam ediyor, yeni dosya geldi' ([IO.File]::ReadAllText("$p\dal\.git") -eq $dalPtr -and (Test-Path "$p\dal\yeni.txt") -and (git -C "$p\dal" rev-parse --abbrev-ref HEAD) -eq 'dal')
 
+$cf = "$t\ayar"; New-Repo $cf; git -C $cf config core.worktree ($cf -replace '\\', '/'); $cfg = "$cf\.git\config"; $eski = [datetime]'2026-01-01T10:00:00Z'; (Get-Item $cfg).LastWriteTimeUtc = $eski; $old = [IO.File]::ReadAllText($cfg)
+Copy-Tree $cf "$t\ayar-k"; $gl = @(Repair-GitLinks "$t\ayar-k" @(@{ From = $cf; To = "$t\ayar-k" })); $mid = [IO.File]::ReadAllText("$t\ayar-k\.git\config"); Restore-GitLinks "$t\ayar-k" $gl
+Check 'geri yazma: dönen git ayarının saati de eski, kullanıcının sonraki değişikliğini ezmez' ($mid -ne $old -and [IO.File]::ReadAllText("$t\ayar-k\.git\config") -eq $old -and [Math]::Abs(((Get-Item "$t\ayar-k\.git\config").LastWriteTimeUtc - $eski.ToUniversalTime()).TotalSeconds) -lt 3)
+
 # ---------- hesap e-postası ----------
 function Get-AccDir([int]$a) { "$t\acc$a" }
 foreach ($a in 1, 2) { $null = New-Item -ItemType Directory -Force "$t\acc$a" }
@@ -109,10 +113,12 @@ Check 'gerçek hata tekrar denenmez' ((New-Step 'kirik' @('SyntaxError: x')) -ma
 
 # süre dolunca: aynı oturumda kapanış (gerçek bekleme olmasın diye çağrı sahte)
 $realCall = ${function:Invoke-PatrolClaude}; $script:calls = @()
-function Invoke-PatrolClaude([string]$dir, [string]$prompt, [int]$acc, [string]$name, [string]$log, [int]$minutes, [string]$model, [string]$sid, [bool]$resume) { $script:calls += [pscustomobject]@{ P = $prompt; Sid = $sid; Re = $resume }; if ($script:calls.Count -eq 1) { 'timeout (5 min)' } }
+function Invoke-PatrolClaude([string]$dir, [string]$prompt, [int]$acc, [string]$name, [string]$log, [int]$minutes, [string]$model, [string]$sid, [bool]$resume) { $script:calls += [pscustomobject]@{ P = $prompt; Sid = $sid; Re = $resume }; if ($script:calls.Count -eq 1) { 'timeout (5 min)' } elseif ($script:calls.Count -eq 2) { $script:second } }
 $sIt = [pscustomobject]@{ Name = 'sure'; Dir = "$t\yok"; Acc = 1 }; $script:spent = @{}
 $r = Invoke-PatrolStep $sIt "$run\sure" 'GOREV' "$run\sure-1.txt" 5 'haiku' 'KAPANIS'
 Check 'süre doldu: aynı oturumdan kapanış istenir' (-not $r -and $calls.Count -eq 2 -and $calls[1].P -eq 'KAPANIS' -and $calls[1].Re -and $calls[1].Sid -eq $calls[0].Sid)
+$script:calls = @(); $script:second = 'API Error: 529 overloaded_error'; $r = Invoke-PatrolStep $sIt "$run\sure" 'GOREV' "$run\sure-3.txt" 5 'haiku' 'KAPANIS'
+Check 'kapanışta geçici hata: iş çöpe gitmez, kapanış yeniden istenir' (-not $r -and $calls.Count -eq 3 -and $calls[2].P -match 'KAPANIS' -and $calls[2].P -notmatch 'GOREV' -and $calls[2].Re); $script:second = $null
 $script:calls = @(); $r = Invoke-PatrolStep $sIt "$run\sure" 'KONTROL' "$run\sure-2.txt" 5 'haiku'
 Check 'süre doldu: kontrol adımında kapanış yok, sonuç işlenmez' ($r -like 'timeout*' -and $calls.Count -eq 1)
 ${function:Invoke-PatrolClaude} = $realCall
@@ -140,6 +146,10 @@ Check 'yedek: devriye sürerken git bağlantısı asıl depoyu göstermez' ($bak
 Check 'yedek: sonunda bağlantı eski haline döner' ([IO.File]::ReadAllText($kBak) -eq $kPtr)
 $i2 = [pscustomobject]@{ Name = 'kismi2'; Dir = "$t\p1\kismi2"; Acc = 1; Tab = 0 }; $null = New-Item -ItemType Directory -Force $i2.Dir; 'ilk' | Out-File "$($i2.Dir)\a.txt"
 function Sync-Tree([string]$from, [string]$to, [string[]]$exclude) { throw 'disk koptu' }
+$wj = [pscustomobject]@{ Id = 1; Name = 'x'; Acc = 1; State = 'run'; Phase = ''; Limited = $false; Status = ''; Who = ''; Report = ''; Issues = ''; StateFile = "$t\wj.json" }
+$null = Save-Json $wj.StateFile @{ Phase = 'p'; Writing = $true; Wrote = $true; Done = $false }; $null = Complete-PatrolJob $wj $run
+$w1 = $wj.State; $null = Save-Json $wj.StateFile @{ Phase = 'p'; Writing = $true; Done = $false }; $null = Complete-PatrolJob $wj $run
+Check 'iş temizlikte ölürse "işlendi", yazarken ölürse "yarım"' ($w1 -eq 'done' -and $wj.State -eq 'partial')
 Check 'yarım yazma: istisna da aynı' ((Invoke-PatrolProject $i2 $run).Kind -eq 'partial')
 ${function:Sync-Tree} = $realSync
 $null = Write-PatrolHtml @([pscustomobject]@{ Id = 1; Name = 'x'; State = 'partial'; Phase = ''; Status = 's'; Who = ''; Report = ''; Issues = '' }) "$t\kismi.html" $false
@@ -160,9 +170,11 @@ $h = Start-ParallelPatrol @($i3) $zr 2 2 $null
 Check 'zamanlayıcı: başlatılamayan iş hata sayılır, devriye sürer' ([IO.File]::ReadAllText("$zr\SABAH-BRIEFING.md") -match 'başlatılamadı')
 $script:kid = $null; $stopWait = 1; $realHtml = ${function:Write-PatrolHtml}
 function Start-Process { $script:kid = Microsoft.PowerShell.Management\Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile -Command Start-Sleep 60'; $script:kid }
-function Write-PatrolHtml { throw 'zamanlayıcı düştü' }
+[IO.File]::WriteAllText("$zr\SABAH-BRIEFING.md", ''); $script:lastHtml = $null
+function Write-PatrolHtml($jobs, $path, $live) { if ($live) { throw 'zamanlayıcı düştü' }; $script:lastHtml = @($jobs | ForEach-Object State) -join ',' }
 $thrown = $(try { $null = Start-ParallelPatrol @($i3) $zr 2 2 $null } catch { $_.Exception.Message })
 Check 'zamanlayıcı düşerse çalışan iş arkada kalmaz' ($thrown -match 'zamanlayıcı düştü' -and $kid -and $kid.WaitForExit(5000) -and (Get-Pref PatrolStop))
+Check 'zamanlayıcı düşerse briefing "çalışıyor"da kalmaz' ($lastHtml -eq 'error' -and [IO.File]::ReadAllText("$zr\SABAH-BRIEFING.md") -match 'yetim')
 if ($kid -and -not $kid.HasExited) { $kid.Kill() }
 Microsoft.PowerShell.Management\Remove-Item function:Start-Process; ${function:Write-PatrolHtml} = $realHtml; $prefs.Clear()
 

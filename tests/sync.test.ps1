@@ -27,6 +27,10 @@ Check 'alma: klon + panel kısayolu' ((Test-Path "$t\projeler\yeni\.git") -and (
 $null = New-Item -ItemType Directory -Force "$t\projeler\dolu"; 'benim' | Out-File "$t\projeler\dolu\not.txt"
 $err = $(try { Import-Repo ($m | Where-Object nameWithOwner -eq 'ornek/dolu'); '' } catch { "$_" })
 Check 'alma: aynı adlı başka klasöre dokunmaz' ($err -and @(Get-ChildItem "$t\projeler\dolu" -Force).Count -eq 1)
+# panelde aynı adla başka yerdeki proje (klasörü o an takılı olmayan diskte olabilir)
+git init -q "$t\uzak\ayni"; $null = New-Item -ItemType Directory -Force "$t\baska\ayni"; Set-Shortcut "$t\baska\ayni" '' 1
+$err = $(try { Import-Repo ([pscustomobject]@{ nameWithOwner = 'ornek/ayni'; url = 'https://github.com/ornek/ayni' }); '' } catch { "$_" })
+Check 'alma: paneldeki aynı adlı kısayolun yerine geçmez' ($err -and @(Get-Items | Where-Object Name -eq 'ayni').Dir -eq "$t\baska\ayni" -and -not (Test-Path "$t\projeler\ayni"))
 git -C "$t\projeler\yeni" remote set-url origin 'https://github.com/ornek/yeni'
 Check 'tekrar: alınan proje artık eksik değil' (-not (@(Get-MissingRepos).nameWithOwner -contains 'ornek/yeni'))
 [IO.File]::WriteAllText("$t\bin\gh.cmd", "@echo not logged in 1>&2`r`n@exit /b 4`r`n")
