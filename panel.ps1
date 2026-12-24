@@ -224,7 +224,7 @@ $L = @{
     pGitCut = 'Git bağlantısı ({0}) proje klasörünün dışındaki bir depoyu gösteriyor. Asıl depoya yazılmasın diye kopyada kesildi; o klasörde git bu devriyede çalışmadı.'
     pClash = 'Devriye sürerken sen de aynı dosyaları ya da git geçmişini değiştirdin ({0}); üzerine yazılmadı. Devriyenin sonucu: {1}'
     pPar = 'Aynı anda başka projeler de bu bilgisayarda çalışıyor: sunucular için yalnızca {0}-{1} portlarını kullan, yalnızca kendi başlattığın süreçleri PID ile kapat, ağır testleri en çok 2 işçiyle koş.'
-    pStates = 'Sırada|Çalışıyor|Projeye işlendi|İncelemeni bekliyor|Hata, proje değişmedi|Boş proje|Atlandı'; pCols = 'Proje|Durum|Şu an / sonuç'; pUpd = 'Güncelleme: {0}'; pNoRep = 'Rapor yazılmadı.'
+    pStates = 'Sırada|Çalışıyor|Projeye işlendi|İncelemeni bekliyor|Hata, proje değişmedi|Boş proje|Atlandı|Yarım yazıldı, kontrol et'; pPart = 'Projeye yazma yarıda kaldı ({0}); proje eski ve yeni dosyaları karışık içeriyor olabilir. Eski hali: {1} · yeni hali: {2}'; pOrphan = 'Devriyenin ana süreci kapandı'; pCols = 'Proje|Durum|Şu an / sonuç'; pUpd = 'Güncelleme: {0}'; pNoRep = 'Rapor yazılmadı.'
     pDied = 'Projenin devriye süreci beklenmedik biçimde kapandı'; pLate = 'Bitiş saati ({0}) geldi'; pAccFull = '{0} hesabının limiti doldu'
     patrolPlan = 'Sırada {0} proje var, aynı anda en çok {1} proje çalışır. Hesaplar: {2}. Öncelik seçmediğin projeler de dahildir; istemediklerini "Çalıştırma" yap. Devriye, Claude planının kullanım limitinden harcar.'
     trayShow = 'Claunchpad''i göster'; quit = 'Çıkış'; logoTip = 'Logo değiştir (tıkla ya da görsel sürükle)'; dirty = 'kaydedilmemiş değişiklik var'
@@ -300,7 +300,7 @@ $L = @{
     pGitCut = 'A git link ({0}) points to a repository outside the project folder. It was cut in the copy so nothing is written to the original repository; git did not work in that folder during this patrol.'
     pClash = 'You changed the same files or the git history while the patrol was running ({0}); nothing was overwritten. The patrol result: {1}'
     pPar = 'Other projects are running on this computer at the same time: use only ports {0}-{1} for servers, stop only processes you started yourself by PID, and run heavy tests with at most 2 workers.'
-    pStates = 'Queued|Running|Applied to the project|Waiting for your review|Error, project unchanged|Empty project|Skipped'; pCols = 'Project|Status|Now / result'; pUpd = 'Updated: {0}'; pNoRep = 'No report was written.'
+    pStates = 'Queued|Running|Applied to the project|Waiting for your review|Error, project unchanged|Empty project|Skipped|Partly written, please check'; pPart = 'Writing to the project stopped halfway ({0}); it may contain a mix of old and new files. Previous version: {1} · new version: {2}'; pOrphan = 'The main patrol process closed'; pCols = 'Project|Status|Now / result'; pUpd = 'Updated: {0}'; pNoRep = 'No report was written.'
     pDied = 'The patrol process of this project closed unexpectedly'; pLate = 'The end time ({0}) was reached'; pAccFull = '{0} hit its usage limit'
     patrolPlan = '{0} projects are queued, at most {1} at a time. Accounts: {2}. Projects without a chosen priority are included; set the ones you do not want to "Skip". The patrol uses your Claude plan''s usage limit.'
     trayShow = 'Show Claunchpad'; quit = 'Quit'; logoTip = 'Change logo (click or drop an image)'; dirty = 'uncommitted changes'
@@ -872,6 +872,7 @@ function Get-ResetTime([string[]]$msgs, [datetime]$now = (Get-Date)) {
 # claude hatası: 'limit' = hesabın kullanımı doldu, sıfırlanmayı bekle; 'soft' = geçici sunucu/ağ sorunu, az sonra yeniden dene; '' = gerçek hata
 function Get-FailKind([string]$err) {
     $e = $err -replace '(?i)not your usage limit'   # "temporarily limiting requests (not your usage limit)" hesabı harcanmış saydırıyordu
+    if ($e -match 'usage limit|hit your .{0,20}limit|(?<!rate.?)limit reached|out of (extra )?usage') { return 'limit' }   # yanında 429 da yazabilir
     if ($e -match $limitRx -and ($e -match 'resets\s' -or $e -notmatch $softRx)) { 'limit' } elseif ($e -match $softRx) { 'soft' } else { '' }
 }
 # git worktree/submodule bağlantıları (.git dosyası, worktrees\*\gitdir, config worktree=) mutlak yol taşır: olduğu gibi kopyalanınca
@@ -889,9 +890,9 @@ function Repair-GitLinks([string]$work, $maps) {
     $fix = { param([IO.FileInfo]$file, [string]$rx, [string]$base)
         $txt = [IO.File]::ReadAllText($file.FullName); $m = [regex]::Match($txt, $rx); if (-not $m.Success) { return }
         $g = $m.Groups[1]; $new = & $map $g.Value $base; if (-not $new) { return }
-        $file.Attributes = 'Normal'   # git .git dosyasını gizler, gizli dosyaya yazılamaz
-        [IO.File]::WriteAllText($file.FullName, $txt.Substring(0, $g.Index) + $new + $txt.Substring($g.Index + $g.Length), $utf8)
-        [pscustomobject]@{ Rel = $file.FullName.Substring($work.Length + 1); Cut = $new -eq $cut } }
+        $at = $file.Attributes; $file.Attributes = 'Normal'   # git .git dosyasını gizler, gizli dosyaya yazılamaz
+        [IO.File]::WriteAllText($file.FullName, $txt.Substring(0, $g.Index) + $new + $txt.Substring($g.Index + $g.Length), $utf8); $file.Attributes = $at
+        [pscustomobject]@{ Rel = $file.FullName.Substring($work.Length + 1); Cut = $new -eq $cut; Old = $txt } }
     $stack = [Collections.Stack]::new(); $stack.Push([IO.DirectoryInfo]$work)
     while ($stack.Count) { $d = $stack.Pop()
         foreach ($f in $d.GetFiles('.git')) { & $fix $f '^gitdir:[ \t]*([^\r\n]+)' $d.FullName }
@@ -903,12 +904,17 @@ function Repair-GitLinks([string]$work, $maps) {
                 foreach ($f in ([IO.DirectoryInfo]$sd).GetFiles('config*', 'AllDirectories')) { & $fix $f '(?m)^\s*worktree\s*=\s*"?([^"\r\n]+)' $f.DirectoryName } }
             foreach ($f in $c.GetFiles('config')) { & $fix $f '(?m)^\s*worktree\s*=\s*"?([^"\r\n]+)' $c.FullName } } }
 }
+# Repair-GitLinks'in değiştirdiği dosyaları eski metnine döndürür
+function Restore-GitLinks([string]$root, $links) {
+    foreach ($g in $links) { $f = [IO.FileInfo](Join-Path $root $g.Rel); if (-not $f.Exists) { continue }
+        $at = $f.Attributes; $f.Attributes = 'Normal'; [IO.File]::WriteAllText($f.FullName, $g.Old, (New-Object Text.UTF8Encoding $false)); $f.Attributes = $at }
+}
 # kullanıcı devriye sürerken aynı dosyayı ya da git geçmişini değiştirdiyse o yollar (boş = çakışma yok): karışık sonuç yazılmasın
 function Get-PatrolClash([string]$dir, [string]$bak, [string]$work) {
     $diff = { param($a, $b) $a = $a.TrimEnd('\')   # $a'da olup $b'den farklı/yeni dosyalar; derleme çıktıları sayılmaz, .git'ten yalnız HEAD ve dallar
         robocopy $a $b /L /E /XJ /XO /R:0 /W:0 /NJH /NJS /NDL /NP /NC /NS /FP /XD @patrolSkip .expo .next .turbo .wrangler dist (Join-Path $a $extraDir) /XF @patrolOut @gitLinks |
             ForEach-Object { $_.Trim() } | Where-Object { $_.StartsWith("$a\", 'OrdinalIgnoreCase') } | ForEach-Object { $_.Substring($a.Length + 1) } |
-            Where-Object { $_ -notmatch '(^|\\)\.git\\' -or $_ -match '(^|\\)\.git\\(HEAD|packed-refs|refs\\heads\\.+)$' } }
+            Where-Object { $_ -notmatch '(^|\\)\.git\\' -or $_ -match '(^|\\)\.git\\((modules|worktrees)\\.+\\)?(HEAD|packed-refs|refs\\(heads\\.+|stash))$' } }
     $mine = @(& $diff $work $bak); @(& $diff $dir $bak | Where-Object { $mine -contains $_ -or $_ -match '(^|\\)\.git\\' })
 }
 # Copy-Tree'nin kopyalayacağı toplam bayt (robocopy /L: hiçbir şey yazmadan sayar)
@@ -947,8 +953,13 @@ function Test-PatrolOn { $id = Get-Pref PatrolPid; [bool]($id -and (Get-Process 
 function Get-AccLabel([int]$a) { Split-Path (Get-AccDir $a) -Leaf }
 # projenin ek argümanları devriyede: bağlayıcı/tarayıcı açan ve oturumu değiştirenler atılır (oturumu ve çıktı biçimini devriye yönetir)
 function Get-PatrolArgs([string]$a) {
-    $v = '(?:"[^"]*"|''[^'']*''|[^\s"'']+)'
-    ($a -replace "(?<!\S)--mcp-config(?:=$v|(?:\s+(?!-)$v)+)" -replace "(?<!\S)(?:--resume|-r|--session-id|--output-format|--input-format|--settings|--permission-mode)(?:=$v|\s+(?!-)$v)?(?!\S)" -replace '(?<!\S)(?:--chrome|--continue|-c|--fork-session)(?!\S)' -replace '\s+', ' ').Trim()
+    $skip = 0   # atılan seçeneğin arkasından atılacak değer sayısı
+    @(foreach ($m in [regex]::Matches($a, '(?:"[^"]*"|''[^'']*''|[^\s"''])+')) { $w = $m.Value; $o = ($w -split '=')[0]
+        if ($skip -and $w -notlike '-*') { $skip--; continue }
+        $skip = 0
+        if ($o -ceq '--mcp-config') { if ($w -eq $o) { $skip = 99 } }
+        elseif ($o -cin '--resume', '-r', '--session-id', '--output-format', '--input-format', '--settings', '--permission-mode') { if ($w -eq $o) { $skip = 1 } }
+        elseif ($o -cnotin '--chrome', '--continue', '-c', '--fork-session') { $w } }) -join ' '
 }
 # boş döner = başarılı; yoksa hata metni. $sid verilirse oturum o kimlikle açılır, $resume ile kaldığı yerden sürer
 function Invoke-PatrolClaude([string]$dir, [string]$prompt, [int]$acc, [string]$name, [string]$log, [int]$minutes, [string]$model, [string]$sid, [bool]$resume) {
@@ -972,7 +983,7 @@ function Invoke-PatrolClaude([string]$dir, [string]$prompt, [int]$acc, [string]$
         $null = $pr.Handle   # tutulmazsa ExitCode boş döner
         $end = (Get-Date).AddMinutes($minutes)
         while (-not $pr.WaitForExit(5000)) {
-            $why = $(if (Get-Pref PatrolStop) { $L.pStopped } elseif ((Get-Date) -gt $end) { "timeout ($minutes min)" })
+            $why = $(if ($halt = Test-PatrolHalt) { $halt } elseif ((Get-Date) -gt $end) { "timeout ($minutes min)" })
             if ($why) { & taskkill.exe /T /F /PID $pr.Id *> $null; return $why }
         }
         # API hatasında (limit gibi) sonuç JSON'unda is_error doğru olur, subtype "success" kalabilir
@@ -1006,7 +1017,7 @@ function Invoke-PatrolStep($it, [string]$work, [string]$prompt, [string]$log, [i
                 if ($old -and $err -match 'No conversation found' -and ++$lost -le 2) { $sess.Remove($a); continue }
                 if ((Get-FailKind $err) -ne 'soft' -or ++$soft -gt 4) { break }
                 $till = (Get-Date).AddSeconds($softWait * $soft)
-                while ((Get-Date) -lt $till) { if (Get-Pref PatrolStop) { return $L.pStopped }; Start-Sleep -Seconds 5 }
+                while ((Get-Date) -lt $till) { if ($halt = Test-PatrolHalt) { return $halt }; Start-Sleep -Seconds 5 }
             }
             # süre doldu: yapılanlar çöpe gitmesin, aynı oturumdan kısa kapanış ve rapor istenir (kontrol adımı yine karar verir)
             if ($wrap -and $err -like 'timeout*') { $err = [string](Invoke-PatrolClaude $work $wrap $a $it.Name $log 15 $model $sess[$a] $true) }
@@ -1022,7 +1033,7 @@ function Invoke-PatrolStep($it, [string]$work, [string]$prompt, [string]$log, [i
         if ($wait -ge 3 -or $until -gt (Get-Date).AddHours(12)) { $script:allSpent = $true; return $L.pAllSpent }
         $msg = $L.pWait -f $until.ToString('HH:mm'); $prev = $(if ($jobState) { $jobState.Phase } else { Get-Pref PatrolNow })
         Add-Issue $it.Name $msg; Write-Host "  $msg" -ForegroundColor Yellow; Set-PatrolPhase $msg $true
-        while ((Get-Date) -lt $until) { if (Get-Pref PatrolStop) { return $L.pStopped }; Start-Sleep -Seconds 20 }
+        while ((Get-Date) -lt $until) { if ($halt = Test-PatrolHalt) { return $halt }; Start-Sleep -Seconds 20 }
         Set-PatrolPhase $prev; $script:spent = @{}
     }
 }
@@ -1064,24 +1075,42 @@ function Set-PatrolPhase([string]$phase, [bool]$limited) {
     if (-not $jobState) { Set-Pref PatrolNow $phase; return }
     $jobState.Phase = $phase; $jobState.Limited = $limited; Save-Json $jobStateFile $jobState
 }
-# tek projenin devriyesi: yedek, kopya, çalışma, kontrol, geri yazma. Kind: done | held | error | empty
+$diskMutex = 'Local\ClaunchpadDevriyeDisk'
+function Enter-PatrolDisk {
+    $m = New-Object Threading.Mutex $false, $diskMutex
+    while ($true) {
+        try { if ($m.WaitOne(2000)) { return $m } } catch { if ($_.Exception.GetBaseException() -is [Threading.AbandonedMutexException]) { return $m }; throw }   # önceki sahibi yarıda ölmüş: sıra bize geçti
+        if ($why = Test-PatrolHalt) { $m.Dispose(); throw $why }
+    }
+}
+function Exit-PatrolDisk($m) { if ($m) { $m.ReleaseMutex(); $m.Dispose() } }
+# devriye durmalı mı: kullanıcı durdurdu ya da (paralelde) zamanlayıcı süreci artık yok. Durmayacaksa boş döner
+function Test-PatrolOrphan { if ($jobParent) { $p = Get-Process -Id $jobParent.Id -ErrorAction SilentlyContinue; -not $p -or "$($p.StartTime.Ticks)" -ne $jobParent.Start } else { $false } }
+function Test-PatrolHalt { if (Get-Pref PatrolStop) { $L.pStopped } elseif (Test-PatrolOrphan) { $L.pOrphan } }
+# tek projenin devriyesi: yedek, kopya, çalışma, kontrol, geri yazma. Kind: done | held | error | empty | partial (yazma yarıda kaldı)
 function Invoke-PatrolProject($it, [string]$run) {
     $safe = $it.Name -replace '[\\/:*?"<>|]', ''; $bak = Join-Path $run "$safe\onceki"; $work = Join-Path $run "$safe\calisma"; $log = Join-Path $run "$safe\claude"
     Write-Host "[$(Get-Date -Format HH:mm)] $($it.Name)" -ForegroundColor Cyan
-    $report = $issues = $who = ''; $kind = 'error'; $gitEnv = @()
+    $report = $issues = $who = ''; $kind = 'error'; $gitEnv = $bakLinks = @(); $writing = $false; $mx = $null
     $status = try {
         if (-not (Get-ChildItem -LiteralPath $it.Dir -Force | Where-Object Name -ne '.git' | Select-Object -First 1)) { $kind = 'empty'; $L.pEmpty } else {
         Remove-OldPatrols $safe $run   # yer kontrolünden önce: eski kopyaların yeri yeni yedeğe kalsın
         # yedek + çalışma kopyası için yer yoksa hiç başlama: yarım yedekle devriye olmaz
-        $sz = Get-TreeBytes $it.Dir; $free = (Get-PSDrive (Split-Path $patrolRoot -Qualifier).TrimEnd(':')).Free
+        # paralelde sırayla: hepsi aynı boş yeri kendine sayıp diski birlikte doldurmasın
+        $mx = Enter-PatrolDisk
+        $sz = Get-TreeBytes $it.Dir; foreach ($x in Get-Extras $it.Name $it.Dir) { if (Test-Path -LiteralPath $x -PathType Container) { $sz += Get-TreeBytes $x } }
+        $free = (Get-PSDrive (Split-Path $patrolRoot -Qualifier).TrimEnd(':')).Free
         if ($free -lt 2 * $sz + 5GB) { throw ($L.pNoSpace -f [math]::Round($sz / 1GB, 1), [math]::Round($free / 1GB, 1)) }
         Copy-Tree $it.Dir $bak
         # ek klasörler yedeğin içine, oradan çalışma kopyasına: kontrol adımı hepsini birlikte karşılaştırır
         $n = 0; $extras = @(foreach ($x in Get-Extras $it.Name $it.Dir) {
             if (-not (Test-Path -LiteralPath $x -PathType Container)) { Add-Issue $it.Name ($L.noDir -f $x); continue }
             $n++; $sub = "$extraDir\$n-$(Split-Path $x -Leaf)"; Copy-Tree $x (Join-Path $bak $sub); [pscustomobject]@{ Src = $x; Sub = $sub } })
-        Copy-Tree $bak $work
+        Copy-Tree $bak $work; Exit-PatrolDisk $mx; $mx = $null
         $links = @(Repair-GitLinks $work (@(@{ From = $it.Dir; To = $work }) + @($extras | ForEach-Object { @{ From = $_.Src; To = (Join-Path $work $_.Sub) } })))
+        # yedekte de: kontrol adımı orada git çalıştırırsa asıl depoya yazmasın; devriye bitince eski haline döner (yarıda ölürse metinler bu dosyada)
+        $bakLinks = @(Repair-GitLinks $bak (@(@{ From = $it.Dir; To = $bak }) + @($extras | ForEach-Object { @{ From = $_.Src; To = (Join-Path $bak $_.Sub) } })))
+        if ($bakLinks) { Save-Json (Join-Path $run "$safe\git-baglantilari.json") $bakLinks }
         foreach ($g in $links) { if ($g.Cut) { Add-Issue $it.Name ($L.pGitCut -f $g.Rel) } }
         # git kimliği tanımlı değilse son commit'in yazarı, yalnızca bu devriyenin ortamında (git ayarı değişmez; yoksa her commit düşüyor)
         if ((Test-Path -LiteralPath "$work\.git") -and (Get-Command git -ErrorAction SilentlyContinue) -and -not (git -C $work config user.email)) {
@@ -1109,16 +1138,23 @@ function Invoke-PatrolProject($it, [string]$run) {
             $kind = 'held'; $L.pClash -f (($clash | Select-Object -First 3) -join ', '), $work }
         else {
             # yolu kopyaya çevrilmiş git config'leri eski haline döner: projeye kopyanın yolu yazılmasın (.git/gitdir dosyalarını Sync-Tree zaten atlar)
-            foreach ($g in $links) { if ((Split-Path $g.Rel -Leaf) -notin $gitLinks) { Copy-Item -LiteralPath (Join-Path $bak $g.Rel) (Join-Path $work $g.Rel) -Force } }
+            Restore-GitLinks $work @($links | Where-Object { (Split-Path $_.Rel -Leaf) -notin $gitLinks })
+            if (Test-PatrolOrphan) { throw "$($L.pOrphan) · $($L.pNotApplied -f $work)" }
+            $free = $(try { (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($it.Dir))).AvailableFreeSpace } catch { $null })   # ağ yolunda okunamaz
+            if ($null -ne $free -and $free -lt 1GB) { throw ($L.pNoSpace -f [math]::Round($sz / 1GB, 1), [math]::Round($free / 1GB, 1)) }
+            $writing = $true; if ($jobState) { $jobState.Writing = $true; Save-Json $jobStateFile $jobState }
             $rc = Sync-Tree $work $it.Dir @((Join-Path $work $extraDir))
             foreach ($x in $extras) { $rc = [Math]::Max($rc, (Sync-Tree (Join-Path $work $x.Sub) $x.Src @())) }
-            if ($rc -ge 8) { $L.pFail -f "robocopy ($rc), $bak" } else {
+            if ($rc -ge 8) { throw "robocopy $rc" } else {
+                $writing = $false; $kind = 'done'
                 # işlendi: calisma artık projenin aynısı, ikinci kopya tutulmaz; raporlar proje klasörüne alınır (yedek onceki'de kalır)
-                foreach ($o in $patrolOut) { $s = Join-Path $work $o; if (Test-Path -LiteralPath $s) { Copy-Item -LiteralPath $s (Join-Path $run $safe) } }
+                foreach ($o in $patrolOut) { $s = Join-Path $work $o; if (Test-Path -LiteralPath $s) { Copy-Item -LiteralPath $s (Join-Path $run $safe) -ErrorAction SilentlyContinue } }
                 cmd /c rmdir /s /q "$work"
-                $kind = 'done'; $L.pDone -f $bak }
+                $L.pDone -f $bak }
         } }
-    } catch { $kind = 'error'; $L.pFail -f $_.Exception.Message }
+    } catch { if ($writing) { $kind = 'partial'; $L.pPart -f $_.Exception.Message, $bak, $work } else { $kind = 'error'; $L.pFail -f $_.Exception.Message } }
+    Exit-PatrolDisk $mx
+    try { Restore-GitLinks $bak $bakLinks } catch { Add-Issue $it.Name "git: $($_.Exception.Message) ($run\$safe\git-baglantilari.json)" }
     foreach ($n in @('CLAUNCHPAD_GUARD_DENY') + $gitEnv) { Remove-Item "env:$n" -ErrorAction SilentlyContinue }
     # Claude'un arka planda bıraktığı sunucu/tarayıcılar (04.12: astro, workerd, chrome saatlerce açık kaldı) bu projenin klasöründen çalışıyorsa kapatılır
     $mine = "$run\$safe\"
@@ -1128,7 +1164,7 @@ function Invoke-PatrolProject($it, [string]$run) {
     $tmp = Join-Path $run "$safe\tmp"; if (Test-Path -LiteralPath $tmp) { cmd /c rmdir /s /q "$tmp" 2>$null }
     Write-Host "  $status  ($who)"
     if ($issues -match '\S') { Add-Issue $it.Name $issues }
-    if ($kind -eq 'error') { Add-Issue $it.Name $status }
+    if ($kind -in 'error', 'partial') { Add-Issue $it.Name $status }
     [pscustomobject]@{ Kind = $kind; Status = [string]$status; Who = $who; Report = $report; Issues = $issues }
 }
 # briefing'e bir projenin bölümü ("## ad" + kalın durum satırını Get-PrevPatrols okur)
@@ -1167,18 +1203,18 @@ function ConvertTo-PatrolHtml([string]$md) {
 }
 # canlı briefing: bütün projeler tek sayfada; devriye sürerken dakikada bir kendini yeniler
 function Write-PatrolHtml($jobs, [string]$path, [bool]$live) {
-    $names = $L.pStates -split '\|'; $keys = 'wait', 'run', 'done', 'held', 'error', 'empty', 'skip'; $enc = { param($s) [Net.WebUtility]::HtmlEncode([string]$s) }; $c = $L.pCols -split '\|'
+    $names = $L.pStates -split '\|'; $keys = 'wait', 'run', 'done', 'held', 'error', 'empty', 'skip', 'partial'; $enc = { param($s) [Net.WebUtility]::HtmlEncode([string]$s) }; $c = $L.pCols -split '\|'
     $rowsH = foreach ($j in $jobs) { "<tr><td>$(if ($j.Report) { "<a href='#p$($j.Id)'>$(& $enc $j.Name)</a>" } else { & $enc $j.Name })</td><td class='$($j.State)'>$($names[$keys.IndexOf($j.State)])</td><td>$(& $enc $(if ($j.State -eq 'run') { $j.Phase } else { $j.Status }))</td></tr>" }
     $secs = foreach ($j in $jobs) { if ($j.State -in 'wait', 'run', 'skip', 'empty') { continue }
         "<section id='p$($j.Id)'><h2>$(& $enc $j.Name)</h2><p><b class='$($j.State)'>$($names[$keys.IndexOf($j.State)])</b> · $(& $enc $j.Who)</p>$(if ($j.Report) { ConvertTo-PatrolHtml $j.Report } else { "<p>$($L.pNoRep)</p>" })$(if ($j.Issues -match '\S') { "<h3>$($L.pIssues)</h3>$(ConvertTo-PatrolHtml $j.Issues)" })</section>" }
     $sum = (@(foreach ($k in $keys) { $n = @($jobs | Where-Object State -eq $k).Count; if ($n) { "$($names[$keys.IndexOf($k)]): $n" } }) -join ' · ')
-    $css = "body{font:16px/1.55 'Segoe UI',sans-serif;background:#161619;color:#ececf0;max-width:980px;margin:32px auto;padding:0 20px}a{color:#f0906a}table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:7px 10px;border-bottom:1px solid #2a2a30;vertical-align:top;overflow-wrap:anywhere}td:first-child,td:nth-child(2){min-width:110px}section{border-top:1px solid #45454e;margin-top:34px}p,li{overflow-wrap:anywhere}code,pre{background:#25252a;padding:1px 5px;border-radius:4px;word-break:break-all}pre{padding:12px;white-space:pre-wrap}.done{color:#8fcf9b}.held{color:#e8c268}.error{color:#ee8d80}.run{color:#8bbcf0}.wait,.skip,.empty{color:#a5a5b0}"
+    $css = "body{font:16px/1.55 'Segoe UI',sans-serif;background:#161619;color:#ececf0;max-width:980px;margin:32px auto;padding:0 20px}a{color:#f0906a}table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:7px 10px;border-bottom:1px solid #2a2a30;vertical-align:top;overflow-wrap:anywhere}td:first-child,td:nth-child(2){min-width:110px}section{border-top:1px solid #45454e;margin-top:34px}p,li{overflow-wrap:anywhere}code,pre{background:#25252a;padding:1px 5px;border-radius:4px;word-break:break-all}pre{padding:12px;white-space:pre-wrap}.done{color:#8fcf9b}.held{color:#e8c268}.error,.partial{color:#ee8d80}.run{color:#8bbcf0}.wait,.skip,.empty{color:#a5a5b0}"
     $h = "<!DOCTYPE html><html lang='$lang'><meta charset='utf-8'><meta name='viewport' content='width=device-width'>$(if ($live) { "<meta http-equiv='refresh' content='60'>" })<title>$($L.pBrief)</title><style>$css</style><h1>$($L.pBrief)</h1><p>$($L.pUpd -f (Get-Date -Format 'yyyy-MM-dd HH:mm')) · $sum</p><table><tr>$(-join ($c | ForEach-Object { "<th scope='col'>$_</th>" }))</tr>$(-join $rowsH)</table>$(-join $secs)</html>"
     try { [IO.File]::WriteAllText($path, $h, (New-Object Text.UTF8Encoding $false)) } catch { }   # tarayıcı o an okuyorsa sonraki turda yazılır
 }
 # tek projenin süreci (panel.ps1 -PatrolJob <dosya>)
 function Invoke-PatrolJob([string]$file) {
-    $job = Read-Json $file; $script:patrolRoot = $job.Root; $script:guardSet = $job.Guard; $script:onlyAcc = [int]$job.Item.Acc
+    $job = Read-Json $file; $script:patrolRoot = $job.Root; $script:guardSet = $job.Guard; $script:onlyAcc = [int]$job.Item.Acc; $script:jobParent = $job.Parent
     $script:spent = @{}; $script:accNoted = @{}; $script:allSpent = $false; $script:jobStateFile = $job.StateFile
     $script:jobState = [ordered]@{ Phase = $L.pStates.Split('|')[1]; Limited = $false; Dead = $false; Done = $false; Port = [int]$job.Port }
     Save-Json $jobStateFile $jobState
@@ -1187,19 +1223,23 @@ function Invoke-PatrolJob([string]$file) {
     $jobState.Limited = $false; $jobState.Dead = [bool]$allSpent; $jobState.Done = $true; Save-Json $jobStateFile $jobState
 }
 # zamanlayıcı: bitenleri toplar, sınırlar içinde yenilerini başlatır, briefing'i günceller; briefing sayfasının yolunu döndürür
+$stopWait = 60   # sn
 function Start-ParallelPatrol($items, [string]$run, [int]$max, [int]$perAcc, $until) {
     $dir = Join-Path $run '_isler'; $null = New-Item -ItemType Directory -Force $dir; $html = Join-Path $run 'SABAH-BRIEFING.html'; $md = Join-Path $run 'SABAH-BRIEFING.md'
     $n = 0; $jobs = @(foreach ($it in $items) { $n++
         [pscustomobject]@{ Id = $n; Name = $it.Name; Dir = $it.Dir; Acc = [int]$it.Acc; Last = [bool]$it.Self; State = 'wait'; Item = $it; Proc = $null; Slot = -1; StateFile = "$dir\$n.durum.json"; Limited = $false; Phase = ''; Status = ''; Who = ''; Report = ''; Issues = '' } })
     $dead = @(); $wrote = [datetime]::MinValue; $lastStart = [datetime]::MinValue
-    while ($true) {
+    $me = @{ Id = $PID; Start = "$((Get-Process -Id $PID).StartTime.Ticks)" }   # iş süreci bunu izler: zamanlayıcı kapanırsa o da durur
+    try { while ($true) {
         $new = $false
         foreach ($j in $jobs) { if ($j.State -ne 'run') { continue }
             $gone = $j.Proc.HasExited; $d = Read-Json $j.StateFile   # önce çıkışa bak: arada yazılan son durum kaçmasın
             if ($d) { $j.Phase = [string]$d.Phase; $j.Limited = [bool]$d.Limited }
             if (-not $gone) { continue }
             if ($d.Done) { $j.State = $d.Kind; foreach ($k in 'Status', 'Who', 'Report', 'Issues') { $j.$k = [string]$d.$k }; if ($d.Dead) { $dead += $j.Acc } }
-            else { $j.State = 'error'; $j.Status = $L.pDied; Add-Issue $j.Name $L.pDied }
+            else { $sd = Join-Path $run ($j.Name -replace '[\\/:*?"<>|]', '')
+                if ($d.Writing) { $j.State = 'partial'; $j.Status = $L.pPart -f $L.pDied, "$sd\onceki", "$sd\calisma" } else { $j.State = 'error'; $j.Status = $L.pDied }
+                Add-Issue $j.Name $j.Status }
             Add-Brief $md $j.Name $j; $new = $true }
         foreach ($j in $jobs) { if ($j.State -eq 'wait' -and $dead -contains $j.Acc) { $j.State = 'skip'; $j.Status = $L.pAccFull -f (Get-AccLabel $j.Acc); $new = $true } }
         $on = @($jobs | Where-Object State -eq 'run')
@@ -1210,12 +1250,21 @@ function Start-ParallelPatrol($items, [string]$run, [int]$max, [int]$perAcc, $un
             $j = Select-PatrolJobs $jobs $max $perAcc @($dead + @($on | Where-Object Limited | ForEach-Object Acc)) | Select-Object -First 1
             if ($j -and (-not $on -or (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory -gt 3MB)) {   # KB cinsinden: 3 GB
                 $j.Slot = 0..($max - 1) | Where-Object { $s = $_; -not @($on | Where-Object Slot -eq $s) } | Select-Object -First 1
-                Save-Json "$dir\$($j.Id).json" @{ Item = $j.Item; Run = $run; Root = $patrolRoot; Guard = $guardSet; StateFile = $j.StateFile; Port = 4100 + 20 * $j.Slot }
+                $lastStart = Get-Date; $new = $true
+                try {
+                Save-Json "$dir\$($j.Id).json" @{ Item = $j.Item; Run = $run; Root = $patrolRoot; Guard = $guardSet; StateFile = $j.StateFile; Port = 4100 + 20 * $j.Slot; Parent = $me }
                 $j.Proc = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'panel.ps1')`" -PatrolJob `"$dir\$($j.Id).json`""
-                $null = $j.Proc.Handle; $j.State = 'run'; $j.Phase = '…'; $on += $j; $lastStart = Get-Date; $new = $true } }
+                $null = $j.Proc.Handle; $j.State = 'run'; $j.Phase = '…'; $on += $j
+                } catch { $j.State = 'error'; $j.Status = $L.pFail -f $_.Exception.Message; Add-Issue $j.Name $j.Status; Add-Brief $md $j.Name $j } } }
         Set-Pref PatrolNow "$(@($jobs | Where-Object State -notin 'wait', 'run').Count)/$($jobs.Count) · $(($on | ForEach-Object Name) -join ', ')"
         if ($new -or ((Get-Date) - $wrote).TotalSeconds -ge 30) { Write-PatrolHtml $jobs $html $true; $wrote = Get-Date }
         Start-Sleep -Seconds 1
+    } } finally {
+        # buraya çalışan iş varken gelindiyse zamanlayıcı düşmüştür (ya da Ctrl+C): işlere dur denir, projeye yazan bitirsin diye beklenir, kalan kapatılır
+        $live = @($jobs | Where-Object { $_.Proc -and -not $_.Proc.HasExited })
+        if ($live) { Set-Pref PatrolStop 1; $t0 = Get-Date
+            foreach ($j in $live) {
+                while (-not $j.Proc.WaitForExit(500)) { $s = ((Get-Date) - $t0).TotalSeconds; if ($s -gt 600 -or ($s -gt $stopWait -and -not (Read-Json $j.StateFile).Writing)) { & taskkill.exe /T /F /PID $j.Proc.Id *> $null; break } } } }
     }
     foreach ($j in $jobs) { if ($j.State -eq 'wait') { $j.State = 'skip'; $j.Status = $halt } }
     if ($halt) { [IO.File]::AppendAllText($md, "`r`n---`r`n**$halt**`r`n", (New-Object Text.UTF8Encoding $false)) }

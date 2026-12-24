@@ -65,6 +65,8 @@ Check 'sıfırlanma: az önce geçmiş tarih gelecek yıla atılmaz' ((Get-Reset
 Check 'sıfırlanma: saat yoksa boş' ($null -eq (Get-ResetTime @('weekly limit') $ara))
 foreach ($m in "You've hit your 5-hour limit · resets 8:50am (Europe/Istanbul)", "You're out of extra usage · resets 11:30am", 'Claude usage limit reached.') { Check "hata türü: limit ($m)" ((Get-FailKind $m) -eq 'limit') }
 foreach ($m in 'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited', 'API Error: 529 overloaded_error', 'API Error: Connection error.') { Check "hata türü: geçici ($m)" ((Get-FailKind $m) -eq 'soft') }
+Check 'hata türü: limit, yanında 429 olsa da' ((Get-FailKind 'exit 1: Claude usage limit reached 429') -eq 'limit')
+Check 'hata türü: "rate limit reached" geçici' ((Get-FailKind 'API Error: 429 rate limit reached') -eq 'soft')
 Check 'hata türü: ötekiler' (-not (Get-FailKind '') -and -not (Get-FailKind 'timeout (45 min)') -and -not (Get-FailKind 'exit 1: SyntaxError'))
 
 }
@@ -94,6 +96,7 @@ $prefs['Args:arg'] = '--chrome --mcp-config "C:\a b.json" x.json --verbose --con
 Check 'adım: başarı; metindeki "rate limit" hata sayılmadı' (-not (New-Step 'arg'))
 $a1 = Get-Call 'arg' 1
 Check 'bağlayıcılar kapalı, proje ayarı geri açamıyor' ($a1 -match '--strict-mcp-config' -and $a1 -match '--no-chrome' -and $a1 -notmatch '--mcp-config|a b\.json|x\.json|--chrome|--continue' -and $a1 -match '--verbose')
+Check 'ek argümanlar: tırnaklı metin ve öteki seçenekler aynen kalır' ((Get-PatrolArgs '--append-system-prompt "use --chrome -c now" -r abc --model opus --mcp-config=x.json --allowedTools "Bash(git *)"') -eq '--append-system-prompt "use --chrome -c now" --model opus --allowedTools "Bash(git *)"' -and (Get-PatrolArgs '') -eq '')
 Check 'geçici hata: hesap harcanmış sayılmaz, aynı oturum sürer' (-not (New-Step 'gecici' @('Server is temporarily limiting requests (not your usage limit) · Rate limited')) -and -not $spent.Count)
 $s1 = [regex]::Match((Get-Call 'gecici' 1), '--session-id (\S+)').Groups[1].Value
 Check 'sürdürme: ikinci çağrı aynı kimlikle --resume' ($s1 -and (Get-Call 'gecici' 2) -match "--resume $s1" -and (Get-Call 'gecici' 2) -match 'GOREV')
@@ -122,6 +125,53 @@ Check 'çakışma: ayrı dosyalar sorun değil' (-not (Get-PatrolClash "$cb\asil
 Check 'çakışma: aynı dosya yakalandı' ((Get-PatrolClash "$cb\asil" "$cb\yedek" "$cb\kopya") -contains 'ortak.txt')
 Copy-Tree "$cb\yedek" "$cb\asil2"; 'yeni commit' | Out-File "$cb\asil2\.git\refs\heads\main"
 Check 'çakışma: kullanıcı commit attıysa git geçmişi karıştırılmaz' ([bool](Get-PatrolClash "$cb\asil2" "$cb\yedek" "$cb\kopya"))
+
+foreach ($g in 'modules\alt\refs\heads\main', 'worktrees\dal\HEAD', 'refs\stash') { $n = "$cb\asil-$($g -replace '\W', '')"; Copy-Tree "$cb\yedek" $n; $null = New-Item -ItemType Directory -Force (Split-Path "$n\.git\$g"); 'yeni' | Out-File "$n\.git\$g"
+    Check "çakışma: git'te $g" ([bool](Get-PatrolClash $n "$cb\yedek" "$cb\kopya")) }
+
+# ---------- yarım kalan yazma, yedeğin git bağlantısı ----------
+$realSync = ${function:Sync-Tree}; $script:onlyAcc = 1; $script:spent = @{}; $script:accNoted = @{}
+$kp = "$t\p1\kismi"; New-Repo $kp; 'ilk' | Out-File "$kp\a.txt"; git -C $kp worktree add -q "$kp\dal" -b dal 2>&1 | Out-Null; $kPtr = [IO.File]::ReadAllText("$kp\dal\.git")
+$kIt = [pscustomobject]@{ Name = 'kismi'; Dir = $kp; Acc = 1; Tab = 0 }; $kBak = "$run\kismi\onceki\dal\.git"
+function Sync-Tree([string]$from, [string]$to, [string[]]$exclude) { $script:bakPtr = [IO.File]::ReadAllText($kBak); 8 }
+$r = Invoke-PatrolProject $kIt $run
+Check 'yarım yazma: "proje değişmedi" denmez, yedeğin yeri yazılır' ($r.Kind -eq 'partial' -and $r.Status -match [regex]::Escape("$run\kismi\onceki") -and (Test-Path "$run\kismi\calisma"))
+Check 'yedek: devriye sürerken git bağlantısı asıl depoyu göstermez' ($bakPtr -match 'kismi/onceki' -and $bakPtr -notmatch 'p1/kismi')
+Check 'yedek: sonunda bağlantı eski haline döner' ([IO.File]::ReadAllText($kBak) -eq $kPtr)
+$i2 = [pscustomobject]@{ Name = 'kismi2'; Dir = "$t\p1\kismi2"; Acc = 1; Tab = 0 }; $null = New-Item -ItemType Directory -Force $i2.Dir; 'ilk' | Out-File "$($i2.Dir)\a.txt"
+function Sync-Tree([string]$from, [string]$to, [string[]]$exclude) { throw 'disk koptu' }
+Check 'yarım yazma: istisna da aynı' ((Invoke-PatrolProject $i2 $run).Kind -eq 'partial')
+${function:Sync-Tree} = $realSync
+$null = Write-PatrolHtml @([pscustomobject]@{ Id = 1; Name = 'x'; State = 'partial'; Phase = ''; Status = 's'; Who = ''; Report = ''; Issues = '' }) "$t\kismi.html" $false
+Check 'briefing: yarım yazmanın kendi adı var' ([Net.WebUtility]::HtmlDecode([IO.File]::ReadAllText("$t\kismi.html")).Contains("<td class='partial'>$(($L.pStates -split '\|')[7])</td>") -and ($L.pStates -split '\|').Count -eq 8)
+
+# ---------- ana süreç kapanırsa, zamanlayıcı düşerse ----------
+$me = Get-Process -Id $PID; $script:jobParent = [pscustomobject]@{ Id = $PID; Start = "$($me.StartTime.Ticks)" }
+Check 'ana süreç açıkken iş durmaz' (-not (Test-PatrolHalt))
+$script:jobParent = [pscustomobject]@{ Id = $PID; Start = '1' }   # aynı numarayı sonradan alan başka süreç
+Check 'ana süreç kapandıysa iş durur' ([bool](Test-PatrolHalt))
+$i3 = [pscustomobject]@{ Name = 'yetim'; Dir = "$t\p1\yetim"; Acc = 1; Tab = 0 }; $null = New-Item -ItemType Directory -Force $i3.Dir; 'ilk' | Out-File "$($i3.Dir)\a.txt"
+$r = Invoke-PatrolProject $i3 $run
+Check 'ana süreç kapandıysa projeye yazılmaz' ($r.Kind -in 'error', 'held' -and @(Get-ChildItem $i3.Dir).Count -eq 1); $script:jobParent = $null
+
+$zr = "$t\zam"; $null = New-Item -ItemType Directory -Force $zr; [IO.File]::WriteAllText("$zr\SABAH-BRIEFING.md", '')
+function Start-Process { throw 'başlatılamadı' }
+$h = Start-ParallelPatrol @($i3) $zr 2 2 $null
+Check 'zamanlayıcı: başlatılamayan iş hata sayılır, devriye sürer' ([IO.File]::ReadAllText("$zr\SABAH-BRIEFING.md") -match 'başlatılamadı')
+$script:kid = $null; $stopWait = 1; $realHtml = ${function:Write-PatrolHtml}
+function Start-Process { $script:kid = Microsoft.PowerShell.Management\Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile -Command Start-Sleep 60'; $script:kid }
+function Write-PatrolHtml { throw 'zamanlayıcı düştü' }
+$thrown = $(try { $null = Start-ParallelPatrol @($i3) $zr 2 2 $null } catch { $_.Exception.Message })
+Check 'zamanlayıcı düşerse çalışan iş arkada kalmaz' ($thrown -match 'zamanlayıcı düştü' -and $kid -and $kid.WaitForExit(5000) -and (Get-Pref PatrolStop))
+if ($kid -and -not $kid.HasExited) { $kid.Kill() }
+Microsoft.PowerShell.Management\Remove-Item function:Start-Process; ${function:Write-PatrolHtml} = $realHtml; $prefs.Clear()
+
+# ---------- disk sırası ----------
+$keep = New-Object Threading.Mutex $false, $diskMutex   # tutamak açık kalsın ki yarıda ölen sürecin bıraktığı durum görülsün
+$kidRun = { param($c) (Start-Process powershell.exe -WindowStyle Hidden -Wait -PassThru -ArgumentList "-NoProfile -Command `"`$m = New-Object Threading.Mutex `$false, '$diskMutex'; $c`"").ExitCode }
+$null = & $kidRun '$null = $m.WaitOne(); [Environment]::Exit(0)'
+$mx = Enter-PatrolDisk; $busy = & $kidRun 'if ($m.WaitOne(0)) { exit 5 } else { exit 6 }'; Exit-PatrolDisk $mx
+Check 'disk sırası: ölen süreçten devralınır, tutulurken başkası giremez, sonra bırakılır' ($mx -and $busy -eq 6 -and (& $kidRun 'if ($m.WaitOne(0)) { $m.ReleaseMutex(); exit 5 } else { exit 6 }') -eq 5); $keep.Dispose()
 
 # ---------- paralel seçici ----------
 function J([string]$id, [int]$acc, [string]$st = 'wait', [string]$dir = "C:\p\$id", [bool]$last = $false) { [pscustomobject]@{ Id = $id; Acc = $acc; Dir = $dir; State = $st; Last = $last } }
