@@ -1197,7 +1197,9 @@ function Select-PatrolJobs($jobs, [int]$max, [int]$perAcc, [int[]]$busy) {
         if ($on.Count -ge $max) { break }
         if ($j.State -ne 'wait' -or $busy -contains $j.Acc -or @($on | Where-Object Acc -eq $j.Acc).Count -ge $perAcc) { continue }
         if ($j.Last -and @($jobs | Where-Object { -not $_.Last -and $_.State -in 'wait', 'run' })) { continue }
-        if (@($on | Where-Object { & $nest $_.Dir $j.Dir })) { continue }   # aynı klasöre iki geri yazma çakışır
+        # aynı klasöre iki geri yazma çakışır (ek klasörler de geri yazılır)
+        $mine = @($j.Dir) + @($j.Extras | Where-Object { $_ })
+        if (@($on | Where-Object { foreach ($a in @($_.Dir) + @($_.Extras | Where-Object { $_ })) { foreach ($b in $mine) { if (& $nest $a $b) { $true } } } })) { continue }
         $null = $on.Add($j); $j
     }
 }
@@ -1251,7 +1253,7 @@ $stopWait = 60   # sn
 function Start-ParallelPatrol($items, [string]$run, [int]$max, [int]$perAcc, $until) {
     $dir = Join-Path $run '_isler'; $null = New-Item -ItemType Directory -Force $dir; $html = Join-Path $run 'SABAH-BRIEFING.html'; $md = Join-Path $run 'SABAH-BRIEFING.md'
     $n = 0; $jobs = @(foreach ($it in $items) { $n++
-        [pscustomobject]@{ Id = $n; Name = $it.Name; Dir = $it.Dir; Acc = [int]$it.Acc; Last = [bool]$it.Self; State = 'wait'; Item = $it; Proc = $null; Slot = -1; StateFile = "$dir\$n.durum.json"; Limited = $false; Phase = ''; Status = ''; Who = ''; Report = ''; Issues = '' } })
+        [pscustomobject]@{ Id = $n; Name = $it.Name; Dir = $it.Dir; Extras = @(Get-Extras $it.Name $it.Dir); Acc = [int]$it.Acc; Last = [bool]$it.Self; State = 'wait'; Item = $it; Proc = $null; Slot = -1; StateFile = "$dir\$n.durum.json"; Limited = $false; Phase = ''; Status = ''; Who = ''; Report = ''; Issues = '' } })
     $dead = @(); $wrote = [datetime]::MinValue; $lastStart = [datetime]::MinValue
     $me = @{ Id = $PID; Start = "$((Get-Process -Id $PID).StartTime.Ticks)" }   # iş süreci bunu izler: zamanlayıcı kapanırsa o da durur
     $clean = $false

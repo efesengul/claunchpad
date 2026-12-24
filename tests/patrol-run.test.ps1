@@ -210,6 +210,8 @@ Check 'seçici: toplam ve hesap sınırı, sıra korunur' ((& $ids (Select-Patro
 Check 'seçici: çalışanlar sayılır' ((& $ids (Select-PatrolJobs @((J a 0 run), (J b 0 run), (J c 0), (J d 1)) 3 2 @())) -eq 'd')
 Check 'seçici: limiti dolan hesaba iş verilmez' ((& $ids (Select-PatrolJobs @((J a 0), (J b 1)) 3 2 @(0))) -eq 'b')
 Check 'seçici: iç içe klasörler birlikte çalışmaz, benzer ad çalışır' ((& $ids (Select-PatrolJobs @((J a 0 wait 'C:\p\x'), (J b 1 wait 'c:\p\X\alt'), (J c 1 wait 'C:\p\x2')) 5 5 @())) -eq 'a,c')
+$e1 = J a 0 wait 'C:\p\a'; $e1 | Add-Member Extras @('C:\ortak', 'C:\p\b\alt'); $e2 = J c 1 wait 'C:\p\c'; $e2 | Add-Member Extras @('c:\Ortak')
+Check 'seçici: ek klasörü ortak ya da öteki projede olanlar birlikte çalışmaz' ((& $ids (Select-PatrolJobs @($e1, (J b 1 wait 'C:\p\b'), $e2, (J d 1 wait 'C:\p\d')) 5 5 @())) -eq 'a,d')
 Check 'seçici: son iş ötekiler bitmeden başlamaz' (-not (Select-PatrolJobs @((J a 0 run), (J z 0 wait 'C:\z' $true)) 5 5 @()) -and (& $ids (Select-PatrolJobs @((J a 0 done), (J z 0 wait 'C:\z' $true)) 5 5 @())) -eq 'z')
 
 }
