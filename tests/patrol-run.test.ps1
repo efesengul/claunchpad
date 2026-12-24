@@ -104,6 +104,15 @@ $null = New-Step 'kayip' @('API Error: 529 overloaded', 'No conversation found w
 Check 'kayıp oturum: yeni oturumla baştan' ((Get-Call 'kayip' 3) -match '--session-id' -and (Get-Call 'kayip' 3) -notmatch '--resume')
 Check 'gerçek hata tekrar denenmez' ((New-Step 'kirik' @('SyntaxError: x')) -match 'SyntaxError' -and -not (Get-Call 'kirik' 2))
 
+# süre dolunca: aynı oturumda kapanış (gerçek bekleme olmasın diye çağrı sahte)
+$realCall = ${function:Invoke-PatrolClaude}; $script:calls = @()
+function Invoke-PatrolClaude([string]$dir, [string]$prompt, [int]$acc, [string]$name, [string]$log, [int]$minutes, [string]$model, [string]$sid, [bool]$resume) { $script:calls += [pscustomobject]@{ P = $prompt; Sid = $sid; Re = $resume }; if ($script:calls.Count -eq 1) { 'timeout (5 min)' } }
+$sIt = [pscustomobject]@{ Name = 'sure'; Dir = "$t\yok"; Acc = 1 }; $script:spent = @{}
+$r = Invoke-PatrolStep $sIt "$run\sure" 'GOREV' "$run\sure-1.txt" 5 'haiku' 'KAPANIS'
+Check 'süre doldu: aynı oturumdan kapanış istenir' (-not $r -and $calls.Count -eq 2 -and $calls[1].P -eq 'KAPANIS' -and $calls[1].Re -and $calls[1].Sid -eq $calls[0].Sid)
+$script:calls = @(); $r = Invoke-PatrolStep $sIt "$run\sure" 'KONTROL' "$run\sure-2.txt" 5 'haiku'
+Check 'süre doldu: kontrol adımında kapanış yok, sonuç işlenmez' ($r -like 'timeout*' -and $calls.Count -eq 1)
+${function:Invoke-PatrolClaude} = $realCall
 # ---------- kullanıcı çakışması ----------
 $cb = "$t\cak"; $null = New-Item -ItemType Directory -Force "$cb\asil", "$cb\asil\.git\refs\heads"; 'a' | Out-File "$cb\asil\ortak.txt"; 'b' | Out-File "$cb\asil\baska.txt"; '1' | Out-File "$cb\asil\.git\refs\heads\main"
 Copy-Tree "$cb\asil" "$cb\yedek"; Copy-Tree "$cb\asil" "$cb\kopya"

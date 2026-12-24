@@ -220,6 +220,7 @@ $L = @{
     syHow = '{0} proje bu bilgisayarda yok. Almak için: panel.ps1 -Sync -Proj <ad>  (hepsi: -Proj *)'; syWhich = 'Listede yok: {0}'; syDone = 'Panele eklendi: {0}'
     noClaudeAsk = 'Kurduktan sonra paneli kapatıp yeniden aç. Yine de terminal açılsın mı?'
     pResume = 'Oturum kesilmişti (kullanım limiti ya da geçici hata), şimdi yeniden açıldı. Kaldığın yerden sürdür, bitenleri baştan yapma. Görev aynen geçerli:'
+    pWrap = 'Süre doldu. Yeni iş açma. Yarım kalan değişikliği en fazla 10 dakikada çalışır hale getir ya da geri al, sonra DEVRIYE-RAPOR.md dosyasını yaz: bitenler, yarım kalanlar, denenmeyenler, sonraki adımlar.'
     pGitCut = 'Git bağlantısı ({0}) proje klasörünün dışındaki bir depoyu gösteriyor. Asıl depoya yazılmasın diye kopyada kesildi; o klasörde git bu devriyede çalışmadı.'
     pClash = 'Devriye sürerken sen de aynı dosyaları ya da git geçmişini değiştirdin ({0}); üzerine yazılmadı. Devriyenin sonucu: {1}'
     pPar = 'Aynı anda başka projeler de bu bilgisayarda çalışıyor: sunucular için yalnızca {0}-{1} portlarını kullan, yalnızca kendi başlattığın süreçleri PID ile kapat, ağır testleri en çok 2 işçiyle koş.'
@@ -295,6 +296,7 @@ $L = @{
     syHow = '{0} projects are not on this computer. To get one: panel.ps1 -Sync -Proj <name>  (all: -Proj *)'; syWhich = 'Not in the list: {0}'; syDone = 'Added to the panel: {0}'
     noClaudeAsk = 'After installing it, close and reopen the panel. Open a terminal anyway?'
     pResume = 'The session was interrupted (usage limit or a temporary error) and is open again. Continue where you left off, do not redo finished work. The task still stands:'
+    pWrap = 'Time is up. Start nothing new. Within 10 minutes get any half-finished change working or undo it, then write DEVRIYE-RAPOR.md: done, unfinished, not tested, next steps.'
     pGitCut = 'A git link ({0}) points to a repository outside the project folder. It was cut in the copy so nothing is written to the original repository; git did not work in that folder during this patrol.'
     pClash = 'You changed the same files or the git history while the patrol was running ({0}); nothing was overwritten. The patrol result: {1}'
     pPar = 'Other projects are running on this computer at the same time: use only ports {0}-{1} for servers, stop only processes you started yourself by PID, and run heavy tests with at most 2 workers.'
@@ -988,7 +990,7 @@ $patrolModel = @{ f = 'opus'; h = 'opus'; m = 'sonnet'; l = 'haiku' }
 $patrolTime  = @{ f = 480; h = 240; m = 120; l = 45 }   # dakika: yüksek öncelikte daha uzun çalışır
 # tüm hesaplar dolunca durmaz: mesajdaki sıfırlanma saatine kadar bekler (bilgisayar uyumaz), sonra aynı adımı yeniden dener.
 # saat okunamazsa 60 dk bekler; adım başına 3 bekleyişten ya da 12 saatten uzun bekleme gerekirse (ör. haftalık limit) devriye biter
-function Invoke-PatrolStep($it, [string]$work, [string]$prompt, [string]$log, [int]$minutes, [string]$model) {
+function Invoke-PatrolStep($it, [string]$work, [string]$prompt, [string]$log, [int]$minutes, [string]$model, [string]$wrap) {
     # kesilen iş baştan başlamaz: her hesabın oturumu --resume ile sürer. $left yalnızca çalışılan süreyi sayar, beklemeyi değil
     $sess = @{}; $left = [timespan]::FromMinutes($minutes); $soft = $lost = 0
     for ($wait = 0; ; $wait++) {
@@ -1006,6 +1008,8 @@ function Invoke-PatrolStep($it, [string]$work, [string]$prompt, [string]$log, [i
                 $till = (Get-Date).AddSeconds($softWait * $soft)
                 while ((Get-Date) -lt $till) { if (Get-Pref PatrolStop) { return $L.pStopped }; Start-Sleep -Seconds 5 }
             }
+            # süre doldu: yapılanlar çöpe gitmesin, aynı oturumdan kısa kapanış ve rapor istenir (kontrol adımı yine karar verir)
+            if ($wrap -and $err -like 'timeout*') { $err = [string](Invoke-PatrolClaude $work $wrap $a $it.Name $log 15 $model $sess[$a] $true) }
             if ((Get-FailKind $err) -ne 'limit') {
                 $k = "$($it.Acc)>$a"   # aynı hesap geçişi gece boyunca bir kez yazılır
                 if ($a -ne $it.Acc -and -not $accNoted[$k]) { $accNoted[$k] = $true; Add-Issue $it.Name ($L.pAccSw -f (Get-AccLabel $it.Acc), (Get-AccLabel $a)) }
@@ -1094,7 +1098,7 @@ function Invoke-PatrolProject($it, [string]$run) {
             $(if ($it.Self) { ' ' + ($L.pSelf -f (Join-Path $patrolRoot 'SORUNLAR.md')) }) +
             $(if ($jobState) { ' ' + ($L.pPar -f $jobState.Port, ($jobState.Port + 19)) })
         $model = $(if ($it.Self) { 'opus' } else { $patrolModel[$pr] })
-        $script:usedAcc = -1; $err = Invoke-PatrolStep $it $work $prompt "$log-1.txt" $patrolTime[$pr] $model
+        $script:usedAcc = -1; $err = Invoke-PatrolStep $it $work $prompt "$log-1.txt" $patrolTime[$pr] $model $L.pWrap
         $who = $model + $(if ($usedAcc -ge 0) { " · $(Get-AccLabel $usedAcc)" })
         if (-not $err) { $err = Invoke-PatrolStep $it $work ($L.pVerify -f $it.Dir, $bak) "$log-2.txt" 60 'sonnet' }
         $report = [string](Get-Content -LiteralPath (Join-Path $work 'DEVRIYE-RAPOR.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
