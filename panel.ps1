@@ -1083,6 +1083,8 @@ function Set-PatrolPhase([string]$phase, [bool]$limited) {
     if (-not $jobState) { Set-Pref PatrolNow $phase; return }
     $jobState.Phase = $phase; $jobState.Limited = $limited; Save-Json $jobStateFile $jobState
 }
+# projenin devriye klasörünün adı; aynı adlı projelerde Get-PatrolItems ayrı bir ad (Safe) verir
+function Get-PatrolSafe($it) { if ($it.Safe) { $it.Safe } else { $it.Name -replace '[\\/:*?"<>|]', '' } }
 $diskMutex = 'Local\ClaunchpadDevriyeDisk'
 function Enter-PatrolDisk {
     $m = New-Object Threading.Mutex $false, $diskMutex
@@ -1097,7 +1099,7 @@ function Test-PatrolOrphan { if ($jobParent) { $p = Get-Process -Id $jobParent.I
 function Test-PatrolHalt { if (Get-Pref PatrolStop) { $L.pStopped } elseif (Test-PatrolOrphan) { $L.pOrphan } }
 # tek projenin devriyesi: yedek, kopya, çalışma, kontrol, geri yazma. Kind: done | held | error | empty | partial (yazma yarıda kaldı)
 function Invoke-PatrolProject($it, [string]$run) {
-    $safe = $it.Name -replace '[\\/:*?"<>|]', ''; $bak = Join-Path $run "$safe\onceki"; $work = Join-Path $run "$safe\calisma"; $log = Join-Path $run "$safe\claude"
+    $safe = Get-PatrolSafe $it; $bak = Join-Path $run "$safe\onceki"; $work = Join-Path $run "$safe\calisma"; $log = Join-Path $run "$safe\claude"
     Write-Host "[$(Get-Date -Format HH:mm)] $($it.Name)" -ForegroundColor Cyan
     $report = $issues = $who = ''; $kind = 'error'; $gitEnv = $bakLinks = @(); $writing = $false; $mx = $null
     $status = try {
@@ -1232,7 +1234,7 @@ function Invoke-PatrolJob([string]$file) {
 }
 # süreci biten işin sonucunu alır, briefing'e yazar; hesabı tümden dolduysa $true döner
 function Complete-PatrolJob($j, [string]$run) {
-    $d = Read-Json $j.StateFile; $sd = Join-Path $run ($j.Name -replace '[\\/:*?"<>|]', '')
+    $d = Read-Json $j.StateFile; $sd = Join-Path $run (Get-PatrolSafe $(if ($j.Item) { $j.Item } else { $j }))
     if ($d.Done) { $j.State = $d.Kind; foreach ($k in 'Status', 'Who', 'Report', 'Issues') { $j.$k = [string]$d.$k } }
     elseif ($d.Wrote) { $j.State = 'done'; $j.Status = $L.pDone -f "$sd\onceki" }   # yazma bitmişti, temizlikte kapandı
     else {
@@ -1306,6 +1308,10 @@ function Get-PatrolItems {
     # Claunchpad'in kendi satırı "çalıştırma" ise kendini geliştirme adımı da atlanır
     if (-not ($all | Where-Object { $_.Dir.TrimEnd('\') -eq $PSScriptRoot -and (Get-Prio $_.Name) -eq 'x' })) {
         $items += [pscustomobject]@{ Name = 'Claunchpad'; Dir = $PSScriptRoot; Acc = 0; Tab = 0; Self = $true } }
+    # aynı adlı projeler (kısayolun biri masaüstünde, biri alt klasörde olabilir) aynı kopyayı paylaşıp karışmasın: ada klasör yolundan sabit bir ek
+    foreach ($g in $items | Group-Object { Get-PatrolSafe $_ } | Where-Object Count -gt 1) { foreach ($i in $g.Group | Where-Object { -not $_.Self }) {
+        $h = [Security.Cryptography.SHA1]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($i.Dir.TrimEnd('\').ToLowerInvariant()))
+        $i | Add-Member -Force Safe "$(Get-PatrolSafe $i)-$(-join ($h[0..2] | ForEach-Object { $_.ToString('x2') }))" } }
     $items
 }
 function Start-Patrol {

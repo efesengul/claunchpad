@@ -155,6 +155,15 @@ ${function:Sync-Tree} = $realSync
 $null = Write-PatrolHtml @([pscustomobject]@{ Id = 1; Name = 'x'; State = 'partial'; Phase = ''; Status = 's'; Who = ''; Report = ''; Issues = '' }) "$t\kismi.html" $false
 Check 'briefing: yarım yazmanın kendi adı var' ([Net.WebUtility]::HtmlDecode([IO.File]::ReadAllText("$t\kismi.html")).Contains("<td class='partial'>$(($L.pStates -split '\|')[7])</td>") -and ($L.pStates -split '\|').Count -eq 8)
 
+# ---------- aynı adlı iki proje ----------
+& { $script:onlyAcc = 1; $list = foreach ($k in 'bir', 'iki') { $d = "$t\p2\$k\web"; $null = New-Item -ItemType Directory -Force $d; $k | Out-File "$d\yalniz-$k.txt"; [pscustomobject]@{ Name = 'web'; Dir = $d; Acc = 1; Tab = 0; Exists = $true } }
+    $list += [pscustomobject]@{ Name = 'Claunchpad'; Dir = "$t\p2\bir\web2"; Acc = 1; Tab = 0; Exists = $true }
+    function Get-Items { $list }
+    $its = @(Get-PatrolItems); $dirs = @($its | ForEach-Object { Get-PatrolSafe $_ })
+    Check 'aynı ad: her projenin devriye klasörü ayrı, her gece aynı' ($its.Count -eq 4 -and @($dirs | Sort-Object -Unique).Count -eq 4 -and (@(Get-PatrolItems | ForEach-Object { Get-PatrolSafe $_ }) -join '|') -eq ($dirs -join '|'))
+    foreach ($i in $its | Where-Object Name -eq 'web') { $null = Invoke-PatrolProject $i $run }
+    Check 'aynı ad: dosyalar birbirine karışmaz' (-not (Test-Path "$t\p2\iki\web\yalniz-bir.txt") -and -not (Test-Path "$t\p2\bir\web\yalniz-iki.txt") -and @(Get-ChildItem "$t\p2\iki\web").Count -eq 2) }
+
 # ---------- ana süreç kapanırsa, zamanlayıcı düşerse ----------
 $me = Get-Process -Id $PID; $script:jobParent = [pscustomobject]@{ Id = $PID; Start = "$($me.StartTime.Ticks)" }
 Check 'ana süreç açıkken iş durmaz' (-not (Test-PatrolHalt))
