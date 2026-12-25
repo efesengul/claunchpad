@@ -42,4 +42,31 @@ with tempfile.TemporaryDirectory() as t:
     assert a.dizin() == 2
     d = (t / 'DEFTER.md').read_text(encoding='utf-8')
     assert d.index('## Tasarım') < d.index('[Stil](notlar/x-3.md) · Sade stil — dene · [tarz](tarzlar/s/)') < d.index('## Diğer') < d.index('[t](notlar/x-1.md)'), d
+    # sağlamlık: yarım yazma, bozuk kayıt, http dışı adres, cp1254 not, ffprobe yok
+    import os
+    hedef = t / 'j.json'; hedef.write_text('eski', encoding='utf-8')
+    orj = os.replace
+    os.replace = lambda *x: (_ for _ in ()).throw(OSError('kesildi'))
+    try:
+        a.yaz(hedef, 'yeni')
+    except OSError:
+        pass
+    os.replace = orj
+    assert hedef.read_text(encoding='utf-8') == 'eski', 'yarıda kesilen yazma eski dosyayı bozmamalı'
+    a.yaz(hedef, 'türkçe ğüşiöç'); assert hedef.read_text(encoding='utf-8') == 'türkçe ğüşiöç' and not (t / 'j.json.tmp').exists()
+    a.YENI.joinpath('instagram-Bozuk.json').write_text('{"platform": "inst', encoding='utf-8')
+    assert a.zaman('instagram-Bozuk') == 0 and any('BOZUK' in s for s in a.ozet()), 'bozuk kayıt listeyi düşürmemeli'
+    assert a.zaman('x-abc') == 0
+    bom = t / 'bom.json'; bom.write_bytes(b'\xef\xbb\xbf' + json.dumps([{'platform': 'x', 'id': '9'}]).encode()); assert a.al([str(bom)]) == 1
+    try:
+        a.indir('file:///C:/Windows/win.ini', t / 'o.bin'); assert False
+    except ValueError:
+        assert not (t / 'o.bin').exists()
+    assert a.ac('file:///C:/x') == 'file:///C:/x'
+    (a.NOTLAR / 'x-4.md').write_bytes('---\nbaslik: Çğş\n---\n'.encode('cp1254')); assert a.dizin() >= 3
+    pth = os.environ['PATH']; os.environ['PATH'] = ''
+    try:
+        assert a.sure(t / 'yok.mp4') == 0.0, 'ffprobe yoksa 0 dönmeli'
+    finally:
+        os.environ['PATH'] = pth
 print('ok')
