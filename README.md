@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Open any project in Claude Code with one click.</b><br>
-  A small Windows panel for <a href="https://claude.com/claude-code">Claude Code</a>: your projects in tabs, a viewer for everything Claude makes, and an optional overnight patrol.
+  A small Windows panel for <a href="https://claude.com/claude-code">Claude Code</a>: your projects in tabs, a viewer for everything Claude makes, an idea notebook for your saved posts, and an optional overnight patrol.
 </p>
 
 <p align="center">
@@ -18,6 +18,7 @@
   <a href="#user-guide">User guide</a> ·
   <a href="#patrol-mode-overnight-unattended">Patrol</a> ·
   <a href="#viewer">Viewer</a> ·
+  <a href="#idea-notebook-ideas">Ideas</a> ·
   <a href="#faq">FAQ</a> ·
   <a href="#older-versions">Older versions</a> ·
   <a href="#türkçe">Türkçe</a>
@@ -36,14 +37,20 @@ If you use Claude Code on Windows, you probably start every session the same way
 - **Separate Claude accounts per tab.** A tab can use another Claude login (`~\.claude-2`…), so work and personal projects don't mix.
 - **Git at a glance.** Each row shows the branch and whether there are uncommitted changes.
 - **Viewer.** Every image, video, audio file and PDF your projects produce, in one window, newest first. It opens by itself when Claude mentions a file.
+- **Idea notebook.** The **Ideas** button lists notes made from your Instagram and X bookmarks and sends the one you pick into a project. Collecting is optional and needs extra tools (see below).
 - **Patrol (optional).** Runs Claude on your projects overnight, on copies, and applies the work only after a second check approves it. It never deletes anything.
 - **Desktop shortcuts.** Each project is a `Claude - <name>` shortcut with its own icon (Claude + the project's logo). They work with the panel closed.
-- **No dependencies.** One PowerShell script for the Windows PowerShell 5.1 that ships with Windows 10 and 11. No Node, no Python, no admin rights, no telemetry.
+- **No dependencies for the panel.** One PowerShell script for the Windows PowerShell 5.1 that ships with Windows 10 and 11. No Node, no Python, no admin rights, no telemetry. (Only collecting bookmarks for the idea notebook uses Python and a few tools.)
 - **English and Turkish.**
 
 <p align="center">
   <img src="docs/viewer-en.png" width="720" alt="Viewer: images, videos and PDFs from all projects, newest first">
 </p>
+
+## What's new in 2.4
+
+- **Ideas (idea notebook).** A new **Ideas** button opens the notes made from your saved Instagram and X posts: search, filter, sort, and send a note into a project. See [Idea notebook](#idea-notebook-ideas).
+- **Windows Terminal is found even when its folder is missing from `PATH`** (it looks for `wt.exe` in `WindowsApps`).
 
 ## What's new in 2.3
 
@@ -91,9 +98,17 @@ If you move the folder later, run `install.cmd` again.
 | Delete shortcut (Del) | Removes the shortcut only; your folder is never touched |
 
 ### Settings
-**⚙ Settings** (bottom left): theme, accent color, density, text size, language, what double-click does, sort order, Ctrl+Alt+Space hotkey, tray, start with Windows, projects folder.
+**⚙ Settings** (bottom left): theme, accent color, density, text size, language, what double-click does, sort order, whether to show the Claude account and git branch, Ctrl+Alt+Space hotkey, tray, start with Windows, projects folder. They are stored as small values in the registry under `HKCU\Software\Claunchpad` (there is no settings file).
 
 <p align="center"><img src="docs/settings-en.png" width="600" alt="Settings"></p>
+
+### Idea notebook (Ideas)
+**Ideas** (bottom bar) opens a window, like the viewer, with one note per saved Instagram or X post: what it is, why you saved it, how to use it. The notes live in `fikir-defteri\notlar\*.md` next to the script (personal, not part of the repo).
+
+- Search (**/**), filter by status, platform, verdict (*Apply / Try / Watch / Skip*), topic, kind, project and tags, and sort by save order or post date. Instagram and X do not give the save date, so the dates shown are estimates; the order is exact.
+- **Send** copies the note (and its style or setup folders, if any) into the project's `from bookmarked ideas\` folder and marks it *Sent*. You can also mark it *Done* or *Dropped*.
+- **Collect and process** starts Claude with the `--chrome` option in the notebook folder; it reads your bookmarks in your signed-in Chrome and writes the notes (the flow is in `fikir-defteri\CLAUDE.md`). This part needs **Python**, **yt-dlp**, **ffmpeg** and **faster-whisper**; browsing existing notes needs none of them.
+- Like the viewer it runs in an Edge or Chrome app window on a local server only your machine can reach (random key, closes itself when the window is gone).
 
 ### Patrol mode (overnight, unattended)
 **Patrol** (bottom right) runs Claude on every project one by one while you sleep, then opens a morning briefing. It is off unless you start it, and it uses your Claude plan's usage.
@@ -122,7 +137,7 @@ Priority per project (*Focus / High / Medium / Low / Skip*) sets the model and t
 ## FAQ
 
 **Where are my projects stored?**
-Nowhere new. Each project is a `Claude - <name>.lnk` shortcut on your desktop, or in one subfolder of it (for example `Desktop\Claude\`). Settings are small values in the registry under `HKCU\Software\Claunchpad`.
+Nowhere new. Each project is a `Claude - <name>.lnk` shortcut on your desktop, or in one subfolder of it (for example `Desktop\Claude\`). Settings (and per-project options such as color, launch arguments and patrol priority) are small values in the registry under `HKCU\Software\Claunchpad`.
 
 **Does it change my projects?**
 Only when you ask: *Move*, *New project*, or a *Patrol* (which writes only new and changed files, only after the check approves them, keeps a backup, and never deletes).
@@ -143,7 +158,8 @@ Delete the Claunchpad folder, the `Claunchpad` desktop shortcut, the `Claude - *
 
 - `panel.ps1`: the whole app (WinForms on Windows PowerShell 5.1). Save it as **UTF-8 with BOM**, otherwise PowerShell 5.1 garbles non-ASCII text.
 - `. .\panel.ps1 -NoUI` loads the functions without opening the window.
-- Tests: `powershell -File tests\patrol.test.ps1` (write-back, junction safety, guard hook) and `powershell -File tests\viewer.test.ps1` (viewer server, Stop hook path finding).
+- Tests: `powershell -File tests\patrol.test.ps1` (write-back, junction safety, guard hook), `powershell -File tests\viewer.test.ps1` (viewer server, Stop hook path finding) and `powershell -File tests\fikir.test.ps1` (idea notebook: notes, send, status). Python side: `python fikir-defteri\test_araclar.py`.
+- `fikir-defteri\`: the idea notebook's collecting and media tools (Python, JS) and its own `CLAUDE.md`. Your notes, raw records and media under it are personal and git-ignored.
 - UI strings live in the `$L` table, Turkish and English side by side. PRs adding languages are welcome.
 
 ---
@@ -161,6 +177,7 @@ Delete the Claunchpad folder, the `Claunchpad` desktop shortcut, the `Claude - *
 - Sekmeler, arama (Ctrl+K), sabitleme, son açılana göre sıralama, satırda git dalı ve kaydedilmemiş değişiklik. Her sekme ayrı bir Claude hesabı kullanabilir.
 - **Sağ tık**: devam et, eski konuşmadan seç, başlatma ayarları, logo, renk, taşı, yeniden bağla, kısayolu sil.
 - Projeler masaüstünde `Claude - <ad>` kısayolu olarak durur; panel kapalıyken de çalışır.
+- **Fikirler**: Instagram ve X yer imlerinden çıkan fikir notları tek pencerede; ara, süz, sırala, seçtiğin notu bir projenin `from bookmarked ideas\` klasörüne gönder. Notlar `fikir-defteri\notlar\` altındadır (kişisel, git'e girmez). Yer imlerini toplamak için Python, yt-dlp, ffmpeg ve faster-whisper gerekir; var olan notlara bakmak için gerekmez.
 - **Oynatıcı**: projelerdeki görsel, video, ses ve PDF'ler tek pencerede, en yenisi üstte. Claude cevabında bir dosyanın adını geçirince kendiliğinden açılır: tam yol, projeye göre yol, Git Bash yolu (`/c/...`) ya da son 2 saatte değişmiş dosyanın yalnızca adı yeter. Dosya adına göre ara (Ctrl+F), Enter ile varsayılan uygulamada aç. Devriyede açılmaz.
 - **Devriye**: gece projelerde sırayla gözetimsiz Claude çalıştırır. Önce yedek alınır, Claude kopyada çalışır; ikinci bir kontrol `VERDICT: OK` derse yalnızca yeni ve değişen dosyalar projeye yazılır. **Projelerinde hiçbir dosya silinmez ya da taşınmaz.** Her araç çağrısında çalışan kanca silme/taşımayı, push/yayın/deploy'u, bağlantı (junction/symlink) oluşturmayı, orijinal projeye komutla erişmeyi ve kopya dışına yazmayı engeller; kanca denetleyemezse çağrıyı engeller. Bitince bilgisayar uyur, sabah briefing açılır. Not: kopyanın içinde Claude izin sormadan program çalıştırabilir ve ağa çıkabilir; kanca bir güvenlik ağıdır, tam bir yalıtım (sandbox) değildir.
 
@@ -173,7 +190,7 @@ Delete the Claunchpad folder, the `Claunchpad` desktop shortcut, the `Claude - *
 2. Son sürümü **[Releases](https://github.com/efesengul/claunchpad/releases/latest)** sayfasından indir (`Claunchpad-v2.3.1.zip`), çıkar ve klasörü kalıcı bir yere koy. Eski sürümler aşağıda.
 3. `install.cmd`'ye çift tıkla. Masaüstüne **Claunchpad** gelir.
 
-Dil, Windows diline göre otomatik seçilir; ⚙ Ayarlar'dan değiştirilebilir.
+Dil, Windows diline göre otomatik seçilir; ⚙ Ayarlar'dan değiştirilebilir. Ayarlar kayıt defterinde (`HKCU\Software\Claunchpad`) tutulur, ayar dosyası yoktur. Testler: `tests\*.test.ps1` ve `python fikir-defteri\test_araclar.py`.
 
 ## Older versions
 

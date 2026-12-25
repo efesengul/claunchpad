@@ -203,7 +203,7 @@ $L = @{
     p_h = 'ÖNCELİK: YÜKSEK. Zamanın bol: planı ayrıntılandır ve uygula; build, test ve hazır işleri sonuna kadar götür. Proje yalnızca bir plan/md dosyasından ibaretse ona göre projeyi ayağa kaldır (iskelet + ilk çalışan sürüm).'
     p_m = 'ÖNCELİK: ORTA. Hazır işleri ve gerekli iyileştirmeleri yap. Proje yalnızca bir plan/md dosyasından ibaretse ona göre projeyi ayağa kaldır (iskelet + ilk çalışan sürüm).'
     p_l = 'ÖNCELİK: DÜŞÜK. Yalnızca durumu çıkar, test/build çalıştırıp kontrol et ve planı güncelle; büyük değişiklik, yeniden düzenleme ya da yeni özellik yapma.'
-    pEmpty = 'Boş proje, dokunulmadı'; pNoSpace = 'Yedek için diskte yer yok (proje {0} GB, boş {1} GB); dokunulmadı';pWait = 'Tüm hesapların limiti doldu; {0} saatine kadar bekleniyor, sonra devam edilecek'
+    pEmpty = 'Boş proje, dokunulmadı'; pNoSpace = 'Yedek için diskte yer yok (proje {0} GB, boş {1} GB); dokunulmadı'; pWait = 'Tüm hesapların limiti doldu; {0} saatine kadar bekleniyor, sonra devam edilecek'
     pRules = "Kopyada node_modules, .venv gibi kurulum klasörleri ve junction (bağlantı) klasörleri bilerek yok: gerekirse lock dosyasından kur (npm ci vb.), junction'ların içeriğini orijinal projeden yalnızca Read/Grep/Glob araçlarıyla oku (komut satırından orijinal projeye erişim engelli); bunları sorun olarak yazma. Claude belleğine (memory) yazma; belleğe eklenmesi gerekenleri raporda 'Belleğe önerilenler' başlığı altında yaz. Proje git deposu değilse git init yapma; raporda git'e alınmasını öner. Windows'ta Python ile dosya yazarken ikili mod ya da newline='' kullan, satır sonlarını (LF/CRLF) koru. Ters eğik çizgi içeren betikleri heredoc yerine Write aracıyla yaz. Uzun süren sunucu/testleri en uzun zaman aşımıyla başlat."
     pExtra = "Projenin klasör dışındaki parçaları da bu klasörün {0} alt klasörüne kopyalandı ({1}). Onlarda da çalışabilirsin; kontrol onaylarsa asıllarına işlenir."
     lExtra = 'Devriye ek klasörleri  (proje dışındaki parçalar, satır başına bir yol)'
@@ -216,7 +216,7 @@ $L = @{
     pVerify = "DEVRİYE KONTROLÜ. Bu klasör, {0} projesinin devriye sırasında değiştirilmiş kopyası; değişmemiş hali {1} klasöründe. İkisini karşılaştır (dosya listesi, git diff, önemli dosyalar). Veri kaybı, silinmiş ya da bozulmuş önemli dosya, çalışmayan kod/build, açığa çıkmış sır gibi bir sorun var mı bak; küçük sorunları bu klasörde düzelt. Soru sorma; bu klasör dışında hiçbir şeye yazma. Sonunda DEVRIYE-RAPOR.md dosyasının en altına kısa kontrol notunu ve tek başına şu satırlardan birini ekle: VERDICT: OK  ya da  VERDICT: REJECT - <neden>"
     trayShow = 'Claunchpad''i göster'; quit = 'Çıkış'; logoTip = 'Logo değiştir (tıkla ya da görsel sürükle)'; dirty = 'kaydedilmemiş değişiklik var'
     viewer = 'Oynatıcı'; viewTitle = 'Claunchpad Oynatıcı'; mView = 'Oynatıcıda aç'; viewTip = 'Projelerde üretilen görsel, video ve PDF''ler tek yerde, en yenisi üstte'
-    ideas = 'Fikirler'; ideasTip = 'Instagram ve X yer imlerinden çıkan fikir notları'; ideasTitle = 'Fikir Defteri'; ideasPrompt = 'Bookmarkları topla ve işle'
+    ideas = 'Fikirler'; ideasTip = 'Instagram ve X yer imlerinden çıkan fikir notları'; ideasTitle = 'Fikir Defteri'; ideasPrompt = 'Yer imlerimi topla ve işle'
     i_search = 'Ara: başlık, özet, not, yazar, etiket   (/)'; i_sorts = 'Son kaydedilen üstte|Yayın: yeniden eskiye|Yayın: eskiden yeniye|Karara göre'
     i_count = '{0} / {1} fikir'; i_wait = '{0} kayıt işlenmeyi bekliyor'; i_collect = 'Topla ve işle'; i_folder = 'Klasör'; i_clear = 'Filtreleri temizle'
     i_gStatus = 'Durum'; i_gPl = 'Platform'; i_gVerdict = 'Karar'; i_gTopic = 'Konu'; i_gKind = 'Tür'; i_gProj = 'Proje'; i_gTags = 'Etiketler (hepsi)'
@@ -268,7 +268,7 @@ $L = @{
     p_h = 'PRIORITY: HIGH. You have plenty of time: detail the plan and execute it; take builds, tests and ready work all the way. If the project is only a plan/md file, stand the project up from it (skeleton + first working version).'
     p_m = 'PRIORITY: MEDIUM. Do the ready work and needed improvements. If the project is only a plan/md file, stand the project up from it (skeleton + first working version).'
     p_l = 'PRIORITY: LOW. Only work out the status, run tests/build to check, and update the plan; no big changes, restructuring or new features.'
-    pEmpty = 'Empty project, left untouched'; pNoSpace = 'Not enough disk space for the backup (project {0} GB, free {1} GB); left untouched';pWait = 'Every account hit its limit; waiting until {0}, then continuing'
+    pEmpty = 'Empty project, left untouched'; pNoSpace = 'Not enough disk space for the backup (project {0} GB, free {1} GB); left untouched'; pWait = 'Every account hit its limit; waiting until {0}, then continuing'
     pRules = "Install folders such as node_modules and .venv and junction folders are deliberately missing from the copy: install from the lock file if needed (npm ci etc.) and read junction contents from the original project only with the Read/Grep/Glob tools (shell commands cannot touch the original project); do not report these as problems. Do not write to Claude's memory; put anything that belongs there in the report under 'Suggested for memory'. If the project is not a git repository, do not run git init; suggest it in the report. When writing files from Python on Windows use binary mode or newline='' and keep the line endings (LF/CRLF). Write scripts containing backslashes with the Write tool, not a heredoc. Start long-running servers/tests with the longest timeout."
     pExtra = "The project's parts outside its folder were copied into the {0} subfolder of this folder ({1}). You may work on them too; if the check approves, they are applied to the originals."
     lExtra = 'Patrol extra folders  (outside parts, one path per line)'
@@ -288,7 +288,7 @@ $L = @{
     i_sNames = 'New|Sent|Done|Dropped'; i_vNames = 'Apply|Try|Watch|Skip'
     i_saved = 'You saved'; i_savedHow = '#{0} · collected {1}'; i_after = 'after {0}'; i_posted = 'Posted'; i_noted = 'Note written'; i_old = 'old'
     i_savedTip = 'Instagram and X do not give the save date. The order is exact; the date is an estimate: the newest post below it in the list (saved earlier).'
-    i_post = 'Open post'; i_reveal = 'Show in folder'; i_send = 'Send'; i_other = 'Other project…'; i_sent = 'Sent: {0}'; i_fit = 'Fits'
+    i_post = 'Open post'; i_reveal = 'Show in folder'; i_send = 'Send'; i_other = 'Other project…'; i_sent = 'Sent: {0}'; i_fit = 'Suitable projects'
     i_target = 'Sent'; i_none = 'No ideas match these filters'; i_empty = 'No notes yet. Start with “Collect and process”.'; i_lost = 'Connection lost: reopen Ideas from the panel.'
     i_err = 'Error: {0}'; i_keys = '↑↓ move · / search · Enter open post · Esc clear'
     v_all = 'All'; v_img = 'Images'; v_vid = 'Video'; v_aud = 'Audio'; v_allProj = 'All projects'; v_reveal = 'Show in folder'; v_pick = 'Pick a file on the left'; v_play = 'Play'
@@ -1193,7 +1193,7 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 #lost{background:#7a2e1f;color:#fff;padding:8px 14px;font-size:13px}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 </style></head><body>
-<aside><header><h1>__TITLE__</h1><input id="q" type="search" autocomplete="off"><select id="proj" aria-label="Project"></select><div class="chips" id="chips"></div></header>
+<aside><header><h1>__TITLE__</h1><input id="q" type="search" autocomplete="off"><select id="proj"></select><div class="chips" id="chips"></div></header>
 <div id="list" role="listbox"></div></aside>
 <main><div id="lost" hidden></div><div class="bar"><div class="t"><div class="nm" id="nm"></div><div class="sub" id="sub"></div></div><div id="zoom" hidden><button id="zo" aria-label="-">−</button><button id="zr"></button><button id="zi" aria-label="+">+</button></div><button id="open" hidden></button><button id="reveal" hidden></button></div>
 <div id="stage"></div></main>
@@ -1214,7 +1214,7 @@ $('#reveal').textContent=T.reveal;$('#reveal').onclick=()=>sel&&fetch(base+'reve
 $('#lost').textContent=T.lost;
 const chips=[['',T.all],['img',T.img],['vid',T.vid],['pdf','PDF'],['aud',T.aud]];
 for(const[k,n]of chips){const b=document.createElement('button');b.textContent=n;b.dataset.k=k;b.onclick=()=>{kind=k;render()};$('#chips').append(b)}
-$('#proj').onchange=e=>{proj=e.target.value;render()};
+$('#proj').setAttribute('aria-label',T.allProj);$('#proj').onchange=e=>{proj=e.target.value;render()};
 function stageMsg(t){const d=document.createElement('div');d.className='empty';d.textContent=t;$('#stage').replaceChildren(d)}
 function render(){
   const groups=[...new Set(items.map(i=>i.g))];if(proj&&!groups.includes(proj))groups.push(proj);
