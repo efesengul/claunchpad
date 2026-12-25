@@ -8,7 +8,7 @@
   python araclar.py medya <kimlik>     -> medya/<kimlik>/: fotoğraflar, videodan kareler, konuşma metni, açılmış linkler
   python araclar.py dizin              -> DEFTER.md: notlar konuya göre, tarz ve kurulum klasörlerinin linkleri
 """
-import contextlib, json, os, shutil, subprocess, sys, time, urllib.request
+import contextlib, importlib.util, json, os, re, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 os.environ.setdefault('HF_HUB_DISABLE_SYMLINKS_WARNING', '1')  # Windows'ta her çalıştırmada uyarı basmasın
@@ -37,23 +37,28 @@ def ozet():  # eleme için bekleyenlerin tek satırlık listesi
 
 
 def atla(kimlikler, sebep):
-    """Yalnızca yeni/ altındaki kimlikler elenir: yanlış yazılan kimlik işaretlenmez, geri bildirilir (asıl kayıt bekleyende kalır)."""
+    """Yalnızca yeni/ altındaki, notu olmayan kimlikler elenir; diğerleri (yanlış yazılan, notlu) işaretlenmez, geri bildirilir."""
     ATLANAN.mkdir(exist_ok=True)
-    tamam = [k for k in kimlikler if (YENI / f'{k}.json').exists()]
+    tamam = [k for k in kimlikler if (YENI / f'{k}.json').exists() and not (NOTLAR / f'{k}.md').exists()]
     for k_id in tamam:
         (ATLANAN / f'{k_id}.txt').write_text(sebep + '\n', encoding='utf-8')
     return len(tamam), [k for k in kimlikler if k not in tamam]
 
 
-def al(dosyalar):
+def al(dosyalar, bozuk=None):  # okunamayan dosya yerinde kalır, adı bozuk listesine yazılır
     YENI.mkdir(exist_ok=True)
     var, yeni = set(bilinen()), 0
     for f in dosyalar:
-        for k in json.loads(Path(f).read_text(encoding='utf-8')):
-            if kimlik(k) in var:
-                continue
-            (YENI / f'{kimlik(k)}.json').write_text(json.dumps(k, ensure_ascii=False, indent=1), encoding='utf-8')
-            var.add(kimlik(k)); yeni += 1
+        try:
+            for k in json.loads(Path(f).read_text(encoding='utf-8')):
+                if kimlik(k) in var:
+                    continue
+                (YENI / f'{kimlik(k)}.json').write_text(json.dumps(k, ensure_ascii=False, indent=1), encoding='utf-8')
+                var.add(kimlik(k)); yeni += 1
+        except (ValueError, KeyError, TypeError):  # yarım inmiş ya da bozuk dosya diğerlerini engellemesin
+            if bozuk is not None:
+                bozuk.append(f)
+            continue
         os.remove(f)  # tarayıcının indirdiği geçici toplama dosyası; içeriği artık yeni/ altında
     return yeni
 
@@ -75,7 +80,7 @@ def zaman(k_id):  # gönderi zamanı (unix sn): X kimliğinin içinde, Instagram
     platform, _, no = k_id.partition('-')
     if platform == 'x':
         return ((int(no) >> 22) + 1288834974657) / 1000  # X snowflake kimliği
-    return json.loads((YENI / f'{k_id}.json').read_text(encoding='utf-8')).get('posted') or 0
+    return json.loads((YENI / f'{k_id}.json').read_text(encoding='utf-8')).get('posted') or time.time()  # zamanı bilinmiyorsa eleme
 
 
 def bekleyen():
@@ -180,14 +185,24 @@ def medya(k_id):
             indir(m['url'], klasor / f'foto{i}.jpg'); rapor['fotograflar'].append(str(klasor / f'foto{i}.jpg'))
         except Exception as e:
             rapor['hatalar'].append(f'foto{i}: {e}')
-    for i, m in enumerate([m for m in k.get('media', []) if m['type'] == 'video'][:3], 1):
+    videolar = [m for m in k.get('media', []) if m['type'] == 'video'][:3]
+    eksik = [ad for ad in ('ffmpeg', 'ffprobe') if not shutil.which(ad)]
+    if videolar and eksik:  # araç yoksa indirme; mesaj ne kurulacağını söylesin
+        rapor['hatalar'].append(f"video işlenemedi: {', '.join(eksik)} bulunamadı (PATH'te yok; kurulum: winget install Gyan.FFmpeg)")
+        videolar = []
+    for i, m in enumerate(videolar, 1):
         v = video_al(m['url'], klasor, i) or (video_al(k['url'], klasor, i) if m['url'] != k['url'] else None)
         if not v:
-            rapor['hatalar'].append(f'video{i}: indirilemedi ({m["url"][:80]})'); continue
+            neden = '' if importlib.util.find_spec('yt_dlp') else '; yt-dlp kurulu değil: python -m pip install yt-dlp'
+            rapor['hatalar'].append(f'video{i}: indirilemedi ({m["url"][:80]}){neden}'); continue
         try:
             saniye = kareler(v, klasor, i)
+            if not any(klasor.glob(f'kare{i}_*.jpg')):  # bozuk dosya sessizce "konuşma yok" sayılmasın
+                rapor['hatalar'].append(f'video{i}: kare çıkarılamadı (dosya bozuk olabilir)'); continue
             with tek_sira():
                 rapor['konusma'].append({'video': i, 'saniye': round(saniye), 'metin': konusma(v)})
+        except Exception as e:  # ffmpeg/model hatası raporu düşürmesin: akış rapor.json'u bekliyor
+            rapor['hatalar'].append(f'video{i}: işlenemedi ({type(e).__name__}: {e})')
         finally:
             v.unlink(missing_ok=True)  # kareler ve metin yeter; yarıda kesilse de videolar birikmesin
     rapor['kareler'] = [str(p) for p in sorted(klasor.glob('kare*.jpg'))]
@@ -202,8 +217,8 @@ KONULAR = {'ai-video': 'Yapay zekâ ile video ve görsel üretimi', 'kodla-video
 
 
 def ust_bilgi(metin):  # notun --- arasındaki alanları
-    parca = metin.lstrip('﻿').split('---', 2)
-    return dict(s.split(':', 1) for s in parca[1].strip().splitlines() if ':' in s) if len(parca) == 3 else {}
+    parca = re.split(r'(?m)^---[ \t\r]*$', metin.lstrip('﻿'), maxsplit=2)
+    return dict(s.split(':', 1) for s in parca[1].strip().splitlines() if ':' in s) if len(parca) == 3 and not parca[0] else {}
 
 
 def dizin():  # notları konuya göre gruplayan DEFTER.md (elle düzenlenmez, yeniden üretilir)
@@ -237,7 +252,10 @@ if __name__ == '__main__':
         print(json.dumps(bilinen()))
     elif komut == 'al':  # dosya verilmezse İndirilenler'deki toplama dosyaları
         arg = arg or [str(p) for d in ['x-yerimleri-*.json', 'ig-kaydedilenler-*.json'] for p in indirilenler().glob(d)]
-        print(f'{len(arg)} dosya, {al(arg)} yeni kayıt; bekleyen toplam {len(bekleyen())}')
+        bozuk = []
+        print(f'{len(arg)} dosya, {al(arg, bozuk)} yeni kayıt; bekleyen toplam {len(bekleyen())}')
+        if bozuk:
+            print('OKUNAMADI, yerinde bırakıldı:', ' '.join(bozuk))
     elif komut == 'bekleyen':
         print('\n'.join(bekleyen()))
     elif komut == 'ozet':
@@ -246,7 +264,7 @@ if __name__ == '__main__':
         n, yok = atla(arg[1:], arg[0])
         print(f'{n} kayıt atlandı; bekleyen {len(bekleyen())}')
         if yok:
-            print('BULUNAMADI, atlanmadı (yanlış yazılmış olabilir):', ' '.join(yok))
+            print('ATLANMADI (kimlik yanlış ya da notu zaten var):', ' '.join(yok))
     elif komut == 'medya':
         print(json.dumps(medya(arg[0]), ensure_ascii=False, indent=1))
     elif komut == 'dizin':

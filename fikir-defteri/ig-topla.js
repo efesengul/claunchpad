@@ -14,8 +14,12 @@ window.__topla = { durum: 'çalışıyor', n: 0 };
     ? [{ type: 'video', url: m.video_versions?.[0]?.url }]
     : m.media_type === 8 ? (m.carousel_media || []).flatMap(medya)
     : [{ type: 'photo', url: m.image_versions2?.candidates?.[0]?.url }];
+  // önceki tur yarıda kaldıysa bilinen sayfalar taramayı durdurmaz (yoksa gerisi hiç gelmez); tur tamamlanınca işaret kalkar
+  const isaret = (is) => { try { return is(localStorage, 'fikirToplaYarim'); } catch { return null; } }; // depo kapalıysa toplama yine çalışır
+  const yarim = isaret((d, k) => d.getItem(k));
   try {
     if (!csrf) throw new Error('oturum kapalı (csrftoken yok)');
+    isaret((d, k) => d.setItem(k, '1'));
     for (let max = '', sayfa = 0; ; sayfa++) {
       let r;
       for (let dene = 0; ; dene++) { // 429/5xx: biraz bekleyip tekrar
@@ -37,9 +41,10 @@ window.__topla = { durum: 'çalışıyor', n: 0 };
         yeni++;
       }
       window.__topla.n = hepsi.length;
-      if (!yeni || !taze || !j.more_available || !j.next_max_id) break;
+      if ((!yeni && !yarim) || !taze || !j.more_available || !j.next_max_id) break;
       max = j.next_max_id; await uyu(1500);
     }
+    isaret((d, k) => d.removeItem(k));
     window.__topla.durum = 'bitti';
   } catch (e) { window.__topla.durum = 'hata: ' + e.message + (hepsi.length ? ` (toplanan ${hepsi.length} kayıt yine de indirildi)` : ''); }
   if (hepsi.length) { // hata olsa da toplananlar kaybolmasın
