@@ -17,6 +17,11 @@ YENI, NOTLAR, MEDYA, ATLANAN = KOK / 'yeni', KOK / 'notlar', KOK / 'medya', KOK 
 UA = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36'}
 
 
+def yaz(yol, metin):  # önce geçici dosyaya, sonra yerine: yarıda kesilirse eski dosya bozulmaz, yarım JSON kalmaz
+    yol = Path(yol); gecici = yol.with_name(yol.name + '.tmp')
+    gecici.write_text(metin, encoding='utf-8'); os.replace(gecici, yol)
+
+
 def kimlik(k):  # x-123 / instagram-ABC
     return f"{k['platform']}-{k['id']}"
 
@@ -31,7 +36,10 @@ def islendi(k_id):  # notu yazıldı ya da fikir değil diye elendi
 
 def ozet():  # eleme için bekleyenlerin tek satırlık listesi
     for k_id in bekleyen():
-        k = json.loads((YENI / f'{k_id}.json').read_text(encoding='utf-8'))
+        try:
+            k = json.loads((YENI / f'{k_id}.json').read_text(encoding='utf-8'))
+        except ValueError:  # bozuk kayıt bütün listeyi düşürmesin
+            yield f'{k_id} | BOZUK KAYIT (JSON okunamadı)'; continue
         tur = ','.join(sorted({m['type'] for m in k.get('media', [])})) or '-'
         yield f"{k_id} | @{k.get('author')} | {tur} | {len(k.get('links', []))} link | {' '.join(k.get('text', '').split())[:160]}"
 
@@ -41,7 +49,7 @@ def atla(kimlikler, sebep):
     ATLANAN.mkdir(exist_ok=True)
     tamam = [k for k in kimlikler if (YENI / f'{k}.json').exists()]
     for k_id in tamam:
-        (ATLANAN / f'{k_id}.txt').write_text(sebep + '\n', encoding='utf-8')
+        yaz(ATLANAN / f'{k_id}.txt', sebep + '\n')
     return len(tamam), [k for k in kimlikler if k not in tamam]
 
 
@@ -49,10 +57,10 @@ def al(dosyalar):
     YENI.mkdir(exist_ok=True)
     var, yeni = set(bilinen()), 0
     for f in dosyalar:
-        for k in json.loads(Path(f).read_text(encoding='utf-8')):
+        for k in json.loads(Path(f).read_text(encoding='utf-8-sig')):
             if kimlik(k) in var:
                 continue
-            (YENI / f'{kimlik(k)}.json').write_text(json.dumps(k, ensure_ascii=False, indent=1), encoding='utf-8')
+            yaz(YENI / f'{kimlik(k)}.json', json.dumps(k, ensure_ascii=False, indent=1))
             var.add(kimlik(k)); yeni += 1
         os.remove(f)  # tarayıcının indirdiği geçici toplama dosyası; içeriği artık yeni/ altında
     return yeni
@@ -73,9 +81,12 @@ SINIR_GUN = int(os.environ.get('FIKIR_GUN', 90))
 
 def zaman(k_id):  # gönderi zamanı (unix sn): X kimliğinin içinde, Instagram'da kayıtta
     platform, _, no = k_id.partition('-')
-    if platform == 'x':
-        return ((int(no) >> 22) + 1288834974657) / 1000  # X snowflake kimliği
-    return json.loads((YENI / f'{k_id}.json').read_text(encoding='utf-8')).get('posted') or 0
+    try:
+        if platform == 'x':
+            return ((int(no) >> 22) + 1288834974657) / 1000  # X snowflake kimliği
+        return json.loads((YENI / f'{k_id}.json').read_text(encoding='utf-8')).get('posted') or 0
+    except ValueError:  # bozuk kayıt: 0 sayılır (eski), ozet bozuk diye gösterir
+        return 0
 
 
 def bekleyen():
@@ -86,16 +97,22 @@ def bekleyen():
 
 
 def indir(url, hedef):
+    if not url.startswith(('http://', 'https://')):  # urlopen file:// da açar; toplanan veriden yerel dosya okunmasın
+        raise ValueError(f'http dışı adres: {url[:40]}')
+    gecici = Path(str(hedef) + '.part')  # yarım dosya hedefte kalırsa yt-dlp onu "zaten inmiş" sanıp bozuk videoyu kullanır
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r, open(hedef, 'wb') as f:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r, open(gecici, 'wb') as f:
             shutil.copyfileobj(r, f)
-    except Exception:
-        Path(hedef).unlink(missing_ok=True)  # yarım dosya kalırsa yt-dlp onu "zaten inmiş" sanıp bozuk videoyu kullanır
+        os.replace(gecici, hedef)
+    except BaseException:
+        gecici.unlink(missing_ok=True)
         raise
 
 
 def ac(url):  # t.co gibi kısaltmaları gerçek adrese çevirir (Smaug'dan)
     try:
+        if not url.startswith(('http://', 'https://')):
+            return url
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA, method='HEAD'), timeout=15) as r:
             return r.url
     except Exception:
@@ -104,6 +121,8 @@ def ac(url):  # t.co gibi kısaltmaları gerçek adrese çevirir (Smaug'dan)
 
 def video_al(url, klasor, n):
     """Doğrudan mp4 ise indir; değilse yt-dlp, o da olmazsa Chrome çerezleriyle yt-dlp."""
+    for eski in klasor.glob(f'video{n}.*'):  # önceki yarım kalan çalıştırmadan bozuk dosya "zaten inmiş" sayılmasın
+        eski.unlink(missing_ok=True)
     if '.mp4' in url.split('?')[0]:
         hedef = klasor / f'video{n}.mp4'
         try:
@@ -112,7 +131,7 @@ def video_al(url, klasor, n):
             pass
     for ek in ([], ['--cookies-from-browser', 'chrome']):
         subprocess.run([sys.executable, '-m', 'yt_dlp', '-q', '--no-warnings', '--no-playlist', '-f', 'best[height<=720]/best',
-                        '-o', str(klasor / f'video{n}.%(ext)s'), *ek, url], capture_output=True)
+                        '-o', str(klasor / f'video{n}.%(ext)s'), *ek, url], capture_output=True, timeout=900)
         bulunan = [p for p in klasor.glob(f'video{n}.*') if p.suffix != '.part']
         if bulunan:
             return bulunan[0]
@@ -120,17 +139,17 @@ def video_al(url, klasor, n):
 
 
 def sure(v):
-    r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', str(v)], capture_output=True, text=True)
     try:
+        r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', str(v)], capture_output=True, text=True, timeout=60)
         return float(r.stdout.strip())
-    except ValueError:
+    except (ValueError, OSError, subprocess.TimeoutExpired):  # ffprobe yok/takıldı/çıktı sayı değil
         return 0.0
 
 
 def kareler(v, klasor, n):
     d = sure(v); adet = int(min(8, max(2, d // 5))) if d else 4
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(v), '-vf', f'fps={adet / d if d else 0.5},scale=640:-2',
-                    '-frames:v', str(adet), str(klasor / f'kare{n}_%02d.jpg')], capture_output=True)
+                    '-frames:v', str(adet), str(klasor / f'kare{n}_%02d.jpg')], capture_output=True, timeout=300)
     return d
 
 
@@ -158,7 +177,7 @@ def konusma(v):
     from faster_whisper import WhisperModel  # yalnızca video varsa yüklensin (ilk çalıştırmada model iner, ~500 MB)
     import numpy as np
     # ses ffmpeg ile çözülür: faster-whisper'ın kendi çözücüsü (PyAV) kurulu sürümle uyumsuz (metadata_errors TypeError)
-    ses = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(v), '-vn', '-ac', '1', '-ar', '16000', '-f', 'f32le', '-'], capture_output=True).stdout
+    ses = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(v), '-vn', '-ac', '1', '-ar', '16000', '-f', 'f32le', '-'], capture_output=True, timeout=1800).stdout
     if len(ses) < 16000 * 4:  # 1 saniyeden kısa ya da ses izi yok
         return '(konuşma yok: videoda ses izi yok)'
     _model = _model or WhisperModel('small', device='cpu', compute_type='int8', cpu_threads=os.cpu_count() or 4)
@@ -181,18 +200,23 @@ def medya(k_id):
         except Exception as e:
             rapor['hatalar'].append(f'foto{i}: {e}')
     for i, m in enumerate([m for m in k.get('media', []) if m['type'] == 'video'][:3], 1):
-        v = video_al(m['url'], klasor, i) or (video_al(k['url'], klasor, i) if m['url'] != k['url'] else None)
+        try:
+            v = video_al(m['url'], klasor, i) or (video_al(k['url'], klasor, i) if k.get('url') and m['url'] != k['url'] else None)
+        except subprocess.TimeoutExpired:
+            v = None
         if not v:
             rapor['hatalar'].append(f'video{i}: indirilemedi ({m["url"][:80]})'); continue
         try:
             saniye = kareler(v, klasor, i)
             with tek_sira():
                 rapor['konusma'].append({'video': i, 'saniye': round(saniye), 'metin': konusma(v)})
+        except (OSError, subprocess.TimeoutExpired, ImportError) as e:  # ffmpeg/faster-whisper yok ya da takıldı: rapor yine yazılsın
+            rapor['hatalar'].append(f'video{i}: işlenemedi ({type(e).__name__}: {e})')
         finally:
             v.unlink(missing_ok=True)  # kareler ve metin yeter; yarıda kesilse de videolar birikmesin
     rapor['kareler'] = [str(p) for p in sorted(klasor.glob('kare*.jpg'))]
     rapor['linkler'] = [ac(u) for u in k.get('links', [])]
-    (klasor / 'rapor.json').write_text(json.dumps(rapor, ensure_ascii=False, indent=1), encoding='utf-8')
+    yaz(klasor / 'rapor.json', json.dumps(rapor, ensure_ascii=False, indent=1))
     return rapor
 
 
@@ -209,7 +233,7 @@ def ust_bilgi(metin):  # notun --- arasındaki alanları
 def dizin():  # notları konuya göre gruplayan DEFTER.md (elle düzenlenmez, yeniden üretilir)
     gruplar = {}
     for p in sorted(NOTLAR.glob('*.md')):
-        t = p.read_text(encoding='utf-8')
+        t = p.read_text(encoding='utf-8', errors='replace')  # cp1254 kaydedilmiş bir not bütün dizini düşürmesin
         u = {k.strip(): v.strip() for k, v in ust_bilgi(t).items()}
         ekler = [f'[{a}]({y.strip()})' for a, y in [('tarz', s.split(':', 1)[1]) for s in t.splitlines() if s.startswith('- Tarz klasörü:')]
                  + [('kurulum', s.split(':', 1)[1]) for s in t.splitlines() if s.startswith('- Kurulum:')]]
@@ -226,7 +250,7 @@ def dizin():  # notları konuya göre gruplayan DEFTER.md (elle düzenlenmez, ye
     rehber = sorted((KOK / 'kurulum').glob('_*.md'))
     if rehber:
         out += ['\n## Kurulum (indirilen repolar)\n', *[f'- [{r.stem.strip("_")}](kurulum/{r.name})' for r in rehber]]
-    (KOK / 'DEFTER.md').write_text('\n'.join(out) + '\n', encoding='utf-8')
+    yaz(KOK / 'DEFTER.md', '\n'.join(out) + '\n')
     return sum(map(len, gruplar.values()))
 
 
