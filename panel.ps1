@@ -52,8 +52,8 @@ function Get-RecentMedia([string]$cwd) {
 }
 function Get-LastReply([string]$tp) {
     # dökümün yalnızca sonu okunur: uzun oturumlarda dosya çok büyür
-    $fs = [IO.File]::Open($tp, 'Open', 'Read', 'ReadWrite'); $n = [int][Math]::Min($fs.Length, 2MB); [void]$fs.Seek(-$n, 'End')
-    $b = New-Object byte[] $n; [void]$fs.Read($b, 0, $n); $fs.Close()
+    $fs = [IO.File]::Open($tp, 'Open', 'Read', 'ReadWrite')
+    try { $n = [int][Math]::Min($fs.Length, 2MB); [void]$fs.Seek(-$n, 'End'); $b = New-Object byte[] $n; [void]$fs.Read($b, 0, $n) } finally { $fs.Close() }
     $lines = [Text.Encoding]::UTF8.GetString($b) -split "`n"; $out = @()
     for ($i = $lines.Count - 1; $i -ge 0; $i--) { $ln = $lines[$i]
         if ($ln -match '"type":"user"' -and $ln -notmatch '"tool_result"') { break }   # kullanıcının mesajı: tur başı
@@ -130,6 +130,7 @@ using System; using System.Runtime.InteropServices;
 public static class N {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern uint PrivateExtractIcons(string f, int i, int cx, int cy, IntPtr[] h, uint[] id, uint n, uint fl);
   [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
+  [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
   [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);
   [DllImport("shell32.dll", CharSet=CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
@@ -343,7 +344,7 @@ $null = New-Item -ItemType Directory -Force $iconDir
 function Get-IconBitmap([string]$file, [int]$size = 256) {
     $h = New-Object IntPtr[] 1
     if ($file -and [N]::PrivateExtractIcons($file, 0, $size, $size, $h, $null, 1, 0) -gt 0 -and $h[0] -ne [IntPtr]::Zero) {
-        return [Drawing.Icon]::FromHandle($h[0]).ToBitmap()
+        $ic = [Drawing.Icon]::FromHandle($h[0]); try { return $ic.ToBitmap() } finally { $ic.Dispose(); [void][N]::DestroyIcon($h[0]) }   # PrivateExtractIcons tutacı bizim: kapatılmazsa her çağrıda GDI nesnesi sızar
     }
     New-Object Drawing.Bitmap $size, $size
 }
@@ -409,7 +410,8 @@ function New-ProjectIcon([string]$dir, [string]$name, [int]$tab) {
     $g = [Drawing.Graphics]::FromImage($bmp)
     $g.SmoothingMode = 'AntiAlias'; $g.InterpolationMode = 'HighQualityBicubic'; $g.TextRenderingHint = 'AntiAliasGridFit'
     $x = 112; $s = 140; $ring = $(if ($tab) { 16 } else { 10 })   # diğer sekmeler: masaüstünde de ayırt edilsin diye kalın renkli çerçeve
-    $g.FillPath((New-Object Drawing.SolidBrush ($(if ($tab) { Get-TabCol $tab } else { [Drawing.Color]::FromArgb(26, 18, 16) }))),(New-RoundRect ($x - $ring) ($x - $ring) ($s + 2 * $ring) 40))
+    $br = New-Object Drawing.SolidBrush ($(if ($tab) { Get-TabCol $tab } else { [Drawing.Color]::FromArgb(26, 18, 16) })); $outer = New-RoundRect ($x - $ring) ($x - $ring) ($s + 2 * $ring) 40
+    $g.FillPath($br, $outer); $br.Dispose(); $outer.Dispose()
     $inner = New-RoundRect $x $x $s 32
     $logo = Find-Logo $dir $name
     if ($logo) {
@@ -428,12 +430,13 @@ function New-ProjectIcon([string]$dir, [string]$name, [int]$tab) {
         $g.SetClip($inner); $g.Clear($(if ($lightLogo) { [Drawing.Color]::FromArgb(38, 38, 36) } else { [Drawing.Color]::White }))
         $g.DrawImage($sq, $x, $x, $s, $s); $g.ResetClip(); $sq.Dispose()
     } else {
-        $g.FillPath((New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(217, 119, 87))), $inner)
+        $br = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(217, 119, 87)); $g.FillPath($br, $inner); $br.Dispose()
         $font = New-Object Drawing.Font 'Segoe UI', 88, ([Drawing.FontStyle]::Bold), ([Drawing.GraphicsUnit]::Pixel)
         $fmt = New-Object Drawing.StringFormat -Property @{ Alignment = 'Center'; LineAlignment = 'Center' }
         $g.DrawString($name.Substring(0, 1).ToUpper(), $font, [Drawing.Brushes]::White, (New-Object Drawing.RectangleF $x, ($x + 4), $s, $s), $fmt)
+        $font.Dispose(); $fmt.Dispose()
     }
-    $g.Dispose()
+    $inner.Dispose(); $g.Dispose()
     Remove-ProjectIcons $name
     $ico = Join-Path $iconDir ("$name-" + [DateTime]::Now.Ticks + '.ico')   # yeni ad = Explorer ikon önbelleği yenilenir
     Save-Ico $bmp $ico; $bmp.Dispose()
@@ -449,11 +452,11 @@ function Get-Link([string]$lnk) { $shellApp.NameSpace((Split-Path $lnk)).ParseNa
 
 function Get-Items {
     Get-Lnks | Sort-Object Name | ForEach-Object {
-        $l = $shell.CreateShortcut($_.FullName); $k = Get-Link $_.FullName; $dir = $k.WorkingDirectory
+        $l = $shell.CreateShortcut($_.FullName); $k = Get-Link $_.FullName; $dir = [string]$k.WorkingDirectory
         $acc = $(if ($k.Arguments -match "CLAUDE_CONFIG_DIR='[^']*\\\.claude-(\d+)'") { [int]$Matches[1] - 1 } else { 0 })
         $tab = $(if ($k.Arguments -match "CLAUNCHPAD_TAB='(\d+)'") { [int]$Matches[1] } else { $acc })   # eski kısayollar: sekme = hesap
         [pscustomobject]@{ Name = $_.BaseName.Substring(9); Dir = $dir; Lnk = $_.FullName; Acc = $acc; Tab = $tab
-                           Icon = ($l.IconLocation -split ',')[0]; Exists = (Test-Path -LiteralPath $dir); Col = (Get-ItemCol $_.BaseName.Substring(9) $tab) }
+                           Icon = ($l.IconLocation -split ',')[0]; Exists = [bool]($dir -and (Test-Path -LiteralPath $dir)); Col = (Get-ItemCol $_.BaseName.Substring(9) $tab) }
     }
 }
 
@@ -618,7 +621,7 @@ function Get-Ideas {
 function Send-Idea($idea, $it) {
     $dst = Join-Path $it.Dir 'from bookmarked ideas'; $null = New-Item -ItemType Directory -Force $dst
     $name = ($idea.Title -replace '[\\/:*?"<>|]', '' -replace '\s+', ' ').Trim(); if (-not $name) { $name = [IO.Path]::GetFileNameWithoutExtension($idea.Path) }
-    $t = [IO.File]::ReadAllText($idea.Path) -replace '(?m)^durum:.*$', 'durum: gonderildi' -replace '(?m)^hedef_proje:.*$', "hedef_proje: $($it.Name.Replace('$', '$$'))"
+    $t = [IO.File]::ReadAllText($idea.Path) -replace '(?m)^durum:[^\r\n]*', 'durum: gonderildi' -replace '(?m)^hedef_proje:[^\r\n]*', "hedef_proje: $($it.Name.Replace('$', '$$'))"
     $pt = $t
     foreach ($m in [regex]::Matches($t, '(?m)^- Tarz klasörü:\s*tarzlar/([^/\r\n]+)/?[ \t]*(?=\r?$)')) {   # notlar CRLF de olabilir
         $src = Join-Path $ideaDir "tarzlar\$($m.Groups[1].Value)"; if (-not (Test-Path -LiteralPath $src)) { continue }
@@ -1624,6 +1627,7 @@ function Install-ViewerHook {
         if (-not (Test-Path -LiteralPath (Split-Path $s))) { continue }
         $txt = $(if (Test-Path -LiteralPath $s) { [IO.File]::ReadAllText($s, [Text.Encoding]::UTF8) } else { '{}' })
         if ($txt -match '-ViewHook') { continue }
+        try {
         if ($txt -match '"hooks"\s*:') {   # başka kancalar var: JSON olarak birleştir
             $o = $txt | ConvertFrom-Json
             if ($o.hooks.Stop) { $o.hooks.Stop = @($o.hooks.Stop) + $entry } else { $o.hooks | Add-Member Stop @($entry) }
@@ -1634,6 +1638,7 @@ function Install-ViewerHook {
         }
         if (Test-Path -LiteralPath $s) { Copy-Item -LiteralPath $s "$s.claunchpad-bak" -Force }
         [IO.File]::WriteAllText($s, $txt, (New-Object Text.UTF8Encoding $false))
+        } catch { Write-Warning "$s : $_" }   # bozuk settings.json bir hesapta kalsın, diğer hesaplar ve kurulum sürsün
     }
 }
 
@@ -2523,7 +2528,8 @@ function Show-Launch($it) {
 $menu = New-Object Windows.Forms.ContextMenuStrip -Property @{ ShowImageMargin = $false; Font = $fMenu }
 function Add-Menu($text, [scriptblock]$sb, $keys) { $i = $menu.Items.Add($text); $i.Add_Click($sb); if ($keys) { $i.ShortcutKeyDisplayString = $keys }; $i }
 $mOpen = Add-Menu $L.mOpen { Open-Claude (Sel) '' } 'Enter'
-$mOpen.Font = New-Object Drawing.Font $fMenu, ([Drawing.FontStyle]::Bold)
+$script:fMenuBold = New-Object Drawing.Font $fMenu, ([Drawing.FontStyle]::Bold)   # tepsi menüsü de bunu kullanır: her açılışta yeni Font sızmasın
+$mOpen.Font = $script:fMenuBold
 $mCont = Add-Menu $L.mCont { Open-Claude (Sel) '--continue' } 'Shift+Enter'
 $mPick = Add-Menu $L.mPick { Open-Claude (Sel) '--resume' }
 $mTest = Add-Menu $L.test { Open-Test (Sel) }
@@ -2619,7 +2625,7 @@ $list.Add_DragLeave({ if ($dropRow -ge 0) { $script:dropRow = -1; $list.Invalida
 $trayIcon = New-Object Windows.Forms.NotifyIcon -Property @{ Icon = $f.Icon; Text = 'Claunchpad'; Visible = $trayOn }
 $trayMenu = New-Object Windows.Forms.ContextMenuStrip -Property @{ Font = $fMenu }
 $trayMenu.Add_Opening({ $trayMenu.Items.Clear()
-    $m = $trayMenu.Items.Add($L.trayShow); $m.Font = New-Object Drawing.Font $fMenu, ([Drawing.FontStyle]::Bold); $m.Add_Click({ Show-Panel }); [void]$trayMenu.Items.Add('-')
+    $m = $trayMenu.Items.Add($L.trayShow); $m.Font = $script:fMenuBold; $m.Add_Click({ Show-Panel }); [void]$trayMenu.Items.Add('-')
     foreach ($it in @($allRows | Where-Object Exists | Sort-Object @{ Expression = { -not $_.Pin } }, @{ Expression = 'Last'; Descending = $true } | Select-Object -First 8)) {
         $m = $trayMenu.Items.Add($it.Name, $icons[$it.Icon]); $m.Tag = $it; $m.Add_Click({ param($s) Open-Claude $s.Tag $null }) }
     [void]$trayMenu.Items.Add('-'); $m = $trayMenu.Items.Add($L.quit); $m.Add_Click({ Quit-Panel }) })
@@ -2652,10 +2658,10 @@ $f.Add_Activated({ if (((Get-Date) - $lastRefresh).TotalSeconds -gt 30 -and -not
 # eski panel kısayolları konsol programı açıyordu (powershell.exe / conhost.exe: terminal sekmesi): başlatıcıya çevir
 foreach ($pl in (Join-Path $desk 'Claunchpad.lnk'), $startLnk) { if ((Test-Path -LiteralPath $pl) -and $shell.CreateShortcut($pl).TargetPath -match '\\(powershell|conhost)\.exe$') { Set-PanelLnk $pl $(if ($pl -eq $startLnk) { '-Tray' }) } }
 # eski kısayollar: claude terminal başlığını değiştirmesin
-foreach ($it in Get-Items) { $k = Get-Link $it.Lnk
+foreach ($it in Get-Items) { try { $k = Get-Link $it.Lnk
     if ($k.Arguments -notmatch 'DISABLE_TERMINAL_TITLE') { $k.Arguments = $k.Arguments -replace "WindowTitle='([^']*)'; ", 'WindowTitle=''$1''; $$env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE=''1''; '; $k.Save() }
     # eski kısayollar: "iş bitince silinecekler" listesi de verilsin (Get-ClaudeCmd)
-    if ($it.Exists -and $k.Arguments -notmatch 'append-system-prompt-file') { try { Set-Shortcut $it.Dir $it.Name $it.Tab } catch {} } }
+    if ($it.Exists -and $k.Arguments -notmatch 'append-system-prompt-file') { Set-Shortcut $it.Dir $it.Name $it.Tab } } catch {} }   # salt okunur/bozuk tek kısayol açılışı çökertmesin
 Refresh-List
 try { Install-ViewerHook } catch {}   # Claude cevabında görsel/video/PDF geçerse oynatıcı açılsın
 Update-Hotkey
