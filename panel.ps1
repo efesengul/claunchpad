@@ -449,11 +449,11 @@ function Get-Link([string]$lnk) { $shellApp.NameSpace((Split-Path $lnk)).ParseNa
 
 function Get-Items {
     Get-Lnks | Sort-Object Name | ForEach-Object {
-        $l = $shell.CreateShortcut($_.FullName); $k = Get-Link $_.FullName; $dir = $k.WorkingDirectory
+        $sc = $shell.CreateShortcut($_.FullName); $k = Get-Link $_.FullName; $dir = $k.WorkingDirectory
         $acc = $(if ($k.Arguments -match "CLAUDE_CONFIG_DIR='[^']*\\\.claude-(\d+)'") { [int]$Matches[1] - 1 } else { 0 })
         $tab = $(if ($k.Arguments -match "CLAUNCHPAD_TAB='(\d+)'") { [int]$Matches[1] } else { $acc })   # eski kısayollar: sekme = hesap
         [pscustomobject]@{ Name = $_.BaseName.Substring(9); Dir = $dir; Lnk = $_.FullName; Acc = $acc; Tab = $tab
-                           Icon = ($l.IconLocation -split ',')[0]; Exists = (Test-Path -LiteralPath $dir); Col = (Get-ItemCol $_.BaseName.Substring(9) $tab) }
+                           Icon = ($sc.IconLocation -split ',')[0]; Exists = (Test-Path -LiteralPath $dir); Col = (Get-ItemCol $_.BaseName.Substring(9) $tab) }
     }
 }
 
@@ -489,10 +489,10 @@ function Set-Shortcut([string]$dir, [string]$name, [int]$tab) {
     $acc = Get-ProjAcc $name $tab; if ($acc) { Initialize-AccDir $acc }
     $path =Join-Path (Get-LnkDir) "Claude - $name.lnk"
     $tmp = Join-Path (Get-LnkDir) "claunchpad-$([guid]::NewGuid().ToString('N')).lnk"   # WScript dosya adını da ANSI'ye çevirir
-    $l = $shell.CreateShortcut($tmp)
-    $l.TargetPath = 'powershell.exe'
-    $l.IconLocation = (New-ProjectIcon $dir $name $tab) + ',0'
-    $l.Save()
+    $sc = $shell.CreateShortcut($tmp)
+    $sc.TargetPath = 'powershell.exe'
+    $sc.IconLocation = (New-ProjectIcon $dir $name $tab) + ',0'
+    $sc.Save()
     Move-Item -LiteralPath $tmp -Destination $path -Force
     $k = Get-Link $path   # Türkçe karakterli yol/ad için Unicode yaz
     $k.Arguments = "-NoExit -Command `"$(Get-ClaudeCmd $name $acc $tab (Get-Launch $name).Mode)`""
