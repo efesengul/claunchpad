@@ -98,7 +98,9 @@ If you move the folder later, run `install.cmd` again.
 | Delete shortcut (Del) | Removes the shortcut only; your folder is never touched |
 
 ### Settings
-**⚙ Settings** (bottom left): theme, accent color, density, text size, language, what double-click does, sort order, whether to show the Claude account and git branch, Ctrl+Alt+Space hotkey, tray, start with Windows, projects folder. They are stored as small values in the registry under `HKCU\Software\Claunchpad` (there is no settings file).
+**⚙ Settings** (bottom left): theme, accent color, density, text size, language, what double-click does, mobile access, sort order, whether to show the Claude account and git branch, Ctrl+Alt+Space hotkey, tray, start with Windows, projects folder. They are stored as small values in the registry under `HKCU\Software\Claunchpad` (there is no settings file).
+
+**Mobile access** (off by default) starts every Claude terminal with [Remote Control](https://code.claude.com/docs/en/remote-control), named after the project, so you can follow and answer it from the Claude app on your phone (**Code** tab) or claude.ai/code. It applies to terminals opened after you turn it on, from the panel or the desktop shortcuts, and not to Patrol. It needs an up-to-date Claude Code (`claude update`) signed in with the same claude.ai account as your phone. The terminal has to stay open and the PC awake.
 
 <p align="center"><img src="docs/settings-en.png" width="600" alt="Settings"></p>
 

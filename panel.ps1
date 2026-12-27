@@ -193,6 +193,7 @@ $L = @{
     secLook = 'GÖRÜNÜM'; secBeh = 'DAVRANIŞ'; secGen = 'GENEL'; secKeys = 'KLAVYE'
     theme = 'Tema'; thDark = 'Koyu'; thGraphite = 'Grafit'; thLight = 'Açık'; accentLbl = 'Vurgu rengi'; density = 'Yoğunluk'; dComfy = 'Rahat'; dCompact = 'Sıkı'; showAcc = 'Claude hesabını göster'; showBranch = 'Git dalını göster'
     fontSize = 'Yazı boyutu'; fsS = 'Küçük'; fsM = 'Normal'; fsL = 'Büyük'; sortLbl = 'Sıralama'
+    mobile = 'Mobilden erişim'; mobileDesc = 'Yeni terminaller telefondaki Claude uygulamasında (Code) görünür.'
     trayLbl = 'Kapatınca tepside çalış'; startup = 'Windows ile başlat'; hotkey = 'Ctrl+Alt+Space ile aç'; on = 'Açık'; off = 'Kapalı'; show = 'Göster'
     keys = "Ctrl+K|Proje ara (tüm sekmelerde)`nEnter  ·  Shift+Enter|Aç  ·  son konuşmaya devam et`nCtrl+Shift+Enter|Listedekilerin hepsini aç`nF2|Yeniden adlandır`nCtrl+P|Sabitle`nAlt+↑ / Alt+↓|Sırayı değiştir`nCtrl+Tab  ·  Ctrl+1…9|Sekme değiştir`nCtrl+T  ·  Ctrl+N  ·  Ctrl+O|Yeni sekme  ·  yeni proje  ·  klasör ekle`nCtrl+Alt+Space|Paneli her yerden aç"
     prio = 'Devriye önceliği (devriye yüksekten başlar)'; prioNames = 'Odaklan|Yüksek|Orta|Düşük|Çalıştırma'; patrol = 'Devriye modu'; patrolOff = 'Devriye: kapalı'; patrolOn = 'Devriye açık · {0}'; patrolStopping = 'Durduruluyor…'; patrolDesc = 'Gece tüm projeleri sırayla gözetimsiz çalıştırır, sabah rapor verir. Tıkla: aç / kapat · Sağ tık: son rapor'
@@ -258,6 +259,7 @@ $L = @{
     secLook = 'APPEARANCE'; secBeh = 'BEHAVIOR'; secGen = 'GENERAL'; secKeys = 'KEYBOARD'
     theme = 'Theme'; thDark = 'Dark'; thGraphite = 'Graphite'; thLight = 'Light'; accentLbl = 'Accent color'; density = 'Density'; dComfy = 'Comfortable'; dCompact = 'Compact'; showAcc = 'Show Claude account'; showBranch = 'Show git branch'
     fontSize = 'Text size'; fsS = 'Small'; fsM = 'Normal'; fsL = 'Large'; sortLbl = 'Sort'
+    mobile = 'Mobile access'; mobileDesc = 'New terminals show up in the Claude app on your phone (Code).'
     trayLbl = 'Keep running in the tray'; startup = 'Start with Windows'; hotkey = 'Open with Ctrl+Alt+Space'; on = 'On'; off = 'Off'; show = 'Show'
     keys = "Ctrl+K|Search projects (all tabs)`nEnter  ·  Shift+Enter|Open  ·  continue last conversation`nCtrl+Shift+Enter|Open everything in the list`nF2|Rename`nCtrl+P|Pin`nAlt+↑ / Alt+↓|Reorder`nCtrl+Tab  ·  Ctrl+1…9|Switch tab`nCtrl+T  ·  Ctrl+N  ·  Ctrl+O|New tab  ·  new project  ·  add folder`nCtrl+Alt+Space|Open the panel from anywhere"
     prio = 'Patrol priority (the patrol starts with high)'; prioNames = 'Focus|High|Medium|Low|Skip'; patrol = 'Patrol mode'; patrolOff = 'Patrol: off'; patrolOn = 'Patrol on · {0}'; patrolStopping = 'Stopping…'; patrolDesc = 'Runs every project unattended overnight and leaves a morning briefing. Click: on / off · Right-click: last report'
@@ -465,11 +467,15 @@ function Get-Items {
 $prioKeys = 'f', 'h', 'm', 'l', 'x'
 function Get-Prio([string]$name) { $v = [string](Get-Pref "Prio:$name"); if ($v -in $prioKeys) { $v } else { 'm' } }
 function Get-Launch([string]$name) { @{ Mode = [string](Get-Pref "Mode:$name"); Args = [string](Get-Pref "Args:$name"); Env = [string](Get-Pref "Env:$name") } }
+# "Mobilden erişim" açıksa oturum Remote Control ile, proje adıyla açılır; projenin ek argümanlarında zaten varsa karışma
+function Get-MobileFlag([string]$name, [string]$extra) {
+    if ((Get-Pref Mobile) -eq '1' -and $extra -notmatch '(^|\s)--(remote-control|rc)(?=\s|=|$)') { "--remote-control '$($name -replace "'", "''")' " }
+}
 function Get-ClaudeCmd([string]$name, [int]$acc, [int]$tab, [string]$flags) {
     $ln = Get-Launch $name
     $envs = foreach ($kv in $ln.Env -split '\r?\n') { if ($kv -match '^\s*([A-Za-z_]\w*)\s*=(.*)$') { "`$env:$($Matches[1])='$($Matches[2].Trim() -replace '"', '' -replace "'", "''")'; " } }
     # komut "-Command `"...`"" içinde gider: çift tırnak kırar
-    ("`$host.UI.RawUI.WindowTitle='$name'; $(Get-EnvPrefix $acc $tab)$(-join $envs)claude $flags --append-system-prompt-file '$((Get-CleanList) -replace "'", "''")' $($ln.Args -replace '"', "'")").TrimEnd()
+    ("`$host.UI.RawUI.WindowTitle='$name'; $(Get-EnvPrefix $acc $tab)$(-join $envs)claude $flags $(Get-MobileFlag $name $ln.Args)--append-system-prompt-file '$((Get-CleanList) -replace "'", "''")' $($ln.Args -replace '"', "'")").TrimEnd()
 }
 # her terminaldeki Claude'un bildiği "iş bitince silinecekler" listesi (06.12: Remotion paketleri %TEMP%'te 69 GB birikti).
 # yoksa varsayılanla yazılır; kullanıcı ya da Claude ekledikçe panel üzerine yazmaz
@@ -485,6 +491,13 @@ function Get-EnvPrefix([int]$acc, [int]$tab) {
     "`$env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE='1'; " + $(if ($tab -or $acc) { "`$env:CLAUNCHPAD_TAB='$tab'; " }) + $(if ($acc) { "`$env:CLAUDE_CONFIG_DIR='$(Get-AccDir $acc)'; " })
 }
 
+function Get-LnkArgs([string]$name, [int]$acc, [int]$tab) { "-NoExit -Command `"$(Get-ClaudeCmd $name $acc $tab (Get-Launch $name).Mode)`"" }
+# genel başlatma ayarı değişince: masaüstü kısayollarının yalnız komutu yenilenir (simge, klasör, hesap aynı kalır)
+function Update-LnkArgs {
+    foreach ($it in Get-Items) { try { $k = Get-Link $it.Lnk; $a = Get-LnkArgs $it.Name $it.Acc $it.Tab
+        if ($k.Arguments -cne $a) { $k.Arguments = $a; $k.Save() } } catch {} }   # salt okunur/bozuk tek kısayol diğerlerini engellemesin
+}
+
 function Set-Shortcut([string]$dir, [string]$name, [int]$tab) {
     if (-not $dir -or -not (Test-Path -LiteralPath $dir -PathType Container)) { throw ($L.noDir -f $dir) }
     if (-not $name) { $name = Split-Path $dir -Leaf }
@@ -498,7 +511,7 @@ function Set-Shortcut([string]$dir, [string]$name, [int]$tab) {
     $sc.Save()
     Move-Item -LiteralPath $tmp -Destination $path -Force
     $k = Get-Link $path   # Türkçe karakterli yol/ad için Unicode yaz
-    $k.Arguments = "-NoExit -Command `"$(Get-ClaudeCmd $name $acc $tab (Get-Launch $name).Mode)`""
+    $k.Arguments = Get-LnkArgs $name $acc $tab
     $k.WorkingDirectory = $dir; $k.Description = $dir; $k.Save()
 }
 
@@ -2392,6 +2405,8 @@ Add-Section $L.secBeh
 Add-Row $L.openMode { param($y) New-Choice $pSet $cx $y $cw @(@('', $L.newConv), @('--continue', $L.contConv)) $openFlags { param($v) Set-Pref OpenMode $v; $script:openFlags = $v } }
 Add-Row $L.sortLbl { param($y) $n = $L.sortNames -split '\|'; New-Choice $pSet $cx $y $cw @(@('manual', $n[0]), @('recent', $n[1]), @('name', $n[2])) $sortMode { param($v) Set-Sort $v } }
 $onOff = @(@('1', $L.on), @('0', $L.off))
+Add-Row $L.mobile { param($y) New-Choice $pSet $cx $y $cw $onOff $(if ((Get-Pref Mobile) -eq '1') { '1' } else { '0' }) { param($v) Set-Pref Mobile $v; Update-LnkArgs } } 38
+$pSet.Controls.Add((New-Text $L.mobileDesc $cx $sy $fSub $pal.muted)); $sy += 30
 Add-Row $L.hotkey { param($y) New-Choice $pSet $cx $y $cw $onOff $(if ($hotkeyOn) { '1' } else { '0' }) { param($v) Set-Pref Hotkey $v; $script:hotkeyOn = $v -eq '1'; Update-Hotkey } }
 Add-Row $L.trayLbl { param($y) New-Choice $pSet $cx $y $cw $onOff $(if ($trayOn) { '1' } else { '0' }) { param($v) Set-Pref Tray $v; $script:trayOn = $v -eq '1'; $trayIcon.Visible = $trayOn } }
 $startLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'Claunchpad.lnk'

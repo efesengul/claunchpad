@@ -41,6 +41,16 @@ try {
     $e = 0; try { Set-Shortcut "$t\yok" 'z' 0 } catch { $e++ }
     Check 'Lnk: olmayan klasör reddedildi' ($e -eq 1)
 
+    # ---- mobilden erişim
+    Check 'Mobile: varsayılan kapalı' ((Get-ClaudeCmd 'b' 0 0 '') -notmatch 'remote-control')
+    Set-Pref Mobile 1; Update-LnkArgs
+    Check 'Mobile: açıkken proje adıyla eklenir' ((Get-ClaudeCmd 'Ağaç ı' 0 0 '--continue').Contains("claude --continue --remote-control 'Ağaç ı' --append-system-prompt-file"))
+    $lk = (Get-Items | Where-Object Name -eq 'Ağaç ı')
+    Check 'Mobile: kısayol yenilendi, klasör aynı' ((Get-Link $lk.Lnk).Arguments.Contains("--remote-control 'Ağaç ı'") -and $lk.Dir -eq "$t\p\Ağaç")
+    Set-Pref 'Args:b' '--rc baska'; Check 'Mobile: ek argümanda varsa ikinci kez eklenmez' ((Get-ClaudeCmd 'b' 0 0 '') -notmatch '--remote-control'); Remove-Pref 'Args:b'
+    Set-Pref Mobile 0; Update-LnkArgs
+    Check 'Mobile: kapatınca kısayoldan kalkar' (-not (Get-Link $lk.Lnk).Arguments.Contains('remote-control'))
+
     # ---- fikir defteri (geçici not klasörü)
     $ideaDir = "$t\defter"; New-Item -ItemType Directory "$ideaDir\notlar", "$ideaDir\medya\n-1", "$ideaDir\atlanan" | Out-Null
     Check 'Ideas: klasör boşken hata yok, sonuç boş' (@(Get-Ideas).Count -eq 0 -and ((Get-IdeaData | ConvertFrom-Json).ideas.Count -eq 0))
