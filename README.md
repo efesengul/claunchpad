@@ -116,6 +116,9 @@ If you move the folder later, run `install.cmd` again.
 **Patrol** (bottom right) runs Claude on every project one by one while you sleep, then opens a morning briefing. It is off unless you start it, and it uses your Claude plan's usage.
 
 How it keeps your projects safe:
+- **Small steps.** Claude first reviews the project and writes a short task list, then does the tasks one by one, each in its own session (6 / 4 / 3 tasks for Focus / High / Medium; Low only checks). Within a priority, the project that has waited longest goes first.
+- **Your edits win.** If a file the patrol changed was also changed in the project meanwhile, nothing is applied and the copy waits for you.
+- **No connectors.** MCP servers and Chrome are off, so it cannot send mail or spend credits through them.
 - **Copies, not originals.** Each project is first backed up as-is (`onceki`), and Claude works in a separate copy (`calisma`) under `%USERPROFILE%\Claunchpad-Devriye\<date>\`.
 - **Second opinion.** A second Claude run compares the copy with the backup. Only if it writes `VERDICT: OK` are the copy's **new and changed** files written into the project. A file you edited during the night is never overwritten by an older copy.
 - **Nothing is ever deleted or moved in your projects.** Write-back only adds and updates (`robocopy /E /XO`, never `/MIR`). Junctions/symlinks and install folders (`node_modules`, `.venv`…) are left exactly as they are.
@@ -160,7 +163,7 @@ Delete the Claunchpad folder, the `Claunchpad` desktop shortcut, the `Claude - *
 
 - `panel.ps1`: the whole app (WinForms on Windows PowerShell 5.1). Save it as **UTF-8 with BOM**, otherwise PowerShell 5.1 garbles non-ASCII text.
 - `. .\panel.ps1 -NoUI` loads the functions without opening the window.
-- Tests: `powershell -File tests\patrol.test.ps1` (write-back, junction safety, guard hook), `powershell -File tests\viewer.test.ps1` (viewer server, Stop hook path finding) and `powershell -File tests\fikir.test.ps1` (idea notebook: notes, send, status). Python side: `python fikir-defteri\test_araclar.py`.
+- Tests: `powershell -File tests\patrol.test.ps1` (write-back, conflicts, task steps, junction safety), `powershell -File tests\guard.test.ps1` (guard hook), `powershell -File tests\viewer.test.ps1` (viewer server, Stop hook path finding) and `powershell -File tests\fikir.test.ps1` (idea notebook: notes, send, status). Python side: `python fikir-defteri\test_araclar.py`.
 - `fikir-defteri\`: the idea notebook's collecting and media tools (Python, JS) and its own `CLAUDE.md`. Your notes, raw records and media under it are personal and git-ignored.
 - UI strings live in the `$L` table, Turkish and English side by side. PRs adding languages are welcome.
 
@@ -181,7 +184,7 @@ Delete the Claunchpad folder, the `Claunchpad` desktop shortcut, the `Claude - *
 - Projeler masaüstünde `Claude - <ad>` kısayolu olarak durur; panel kapalıyken de çalışır.
 - **Fikirler**: Instagram ve X yer imlerinden çıkan fikir notları tek pencerede; ara, süz, sırala, seçtiğin notu bir projenin `from bookmarked ideas\` klasörüne gönder. Notlar `fikir-defteri\notlar\` altındadır (kişisel, git'e girmez). Yer imlerini toplamak için Python, yt-dlp, ffmpeg ve faster-whisper gerekir; var olan notlara bakmak için gerekmez.
 - **Oynatıcı**: projelerdeki görsel, video, ses ve PDF'ler tek pencerede, en yenisi üstte. Claude cevabında bir dosyanın adını geçirince kendiliğinden açılır: tam yol, projeye göre yol, Git Bash yolu (`/c/...`) ya da son 2 saatte değişmiş dosyanın yalnızca adı yeter. Dosya adına göre ara (Ctrl+F), Enter ile varsayılan uygulamada aç. Devriyede açılmaz.
-- **Devriye**: gece projelerde sırayla gözetimsiz Claude çalıştırır. Önce yedek alınır, Claude kopyada çalışır; ikinci bir kontrol `VERDICT: OK` derse yalnızca yeni ve değişen dosyalar projeye yazılır. **Projelerinde hiçbir dosya silinmez ya da taşınmaz.** Her araç çağrısında çalışan kanca silme/taşımayı, push/yayın/deploy'u, bağlantı (junction/symlink) oluşturmayı, orijinal projeye komutla erişmeyi ve kopya dışına yazmayı engeller; kanca denetleyemezse çağrıyı engeller. Bitince bilgisayar uyur, sabah briefing açılır. Not: kopyanın içinde Claude izin sormadan program çalıştırabilir ve ağa çıkabilir; kanca bir güvenlik ağıdır, tam bir yalıtım (sandbox) değildir.
+- **Devriye**: gece projelerde sırayla gözetimsiz Claude çalıştırır. Önce yedek alınır; Claude kopyada önce kısa bir iş listesi çıkarır, sonra işleri teker teker yapar. Aynı dosyayı bu arada sen de değiştirdiysen hiçbir şey işlenmez, kopya seni bekler. MCP bağlayıcıları kapalıdır. İkinci bir kontrol `VERDICT: OK` derse yalnızca yeni ve değişen dosyalar projeye yazılır. **Projelerinde hiçbir dosya silinmez ya da taşınmaz.** Her araç çağrısında çalışan kanca silme/taşımayı, push/yayın/deploy'u, bağlantı (junction/symlink) oluşturmayı, orijinal projeye komutla erişmeyi ve kopya dışına yazmayı engeller; kanca denetleyemezse çağrıyı engeller. Bitince bilgisayar uyur, sabah briefing açılır. Not: kopyanın içinde Claude izin sormadan program çalıştırabilir ve ağa çıkabilir; kanca bir güvenlik ağıdır, tam bir yalıtım (sandbox) değildir.
 
 <p align="center">
   <img src="docs/viewer-tr.png" width="600" alt="Oynatıcı">
