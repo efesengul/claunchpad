@@ -26,6 +26,13 @@ try {
     Remove-Pref 'A'
     Check 'Pref: silinen null, diğeri duruyor' ($null -eq (Get-Pref 'A') -and (Get-Pref 'B:proje'))
 
+    # ---- Claude simgesi: doğrudan exe, npm kurulumu, kaldırılmış exe
+    $npm = "$t\npm\node_modules\@anthropic-ai\claude-code\bin"; New-Item -ItemType Directory $npm, "$t\bin" | Out-Null
+    'x' | Out-File "$npm\claude.exe"; 'x' | Out-File "$t\npm\claude.cmd"; 'x' | Out-File "$t\bin\claude.exe"
+    Check 'simge: npm kurulumunda paketin exe''si' ((Get-ClaudeIco "$t\npm\claude.cmd", "$t\npm\claude") -eq "$npm\claude.exe")
+    Check 'simge: doğrudan exe' ((Get-ClaudeIco "$t\bin\claude.exe") -eq "$t\bin\claude.exe")
+    Check 'simge: dosya yoksa boş' (-not (Get-ClaudeIco "$t\yok\claude.exe"))
+
     # ---- kısayollar: Claude - <ad>.lnk, masaüstü + bir alt klasör
     New-Item -ItemType Directory "$t\p\Ağaç", "$t\p\b", "$desk\Claude WPS" | Out-Null
     Set-Shortcut "$t\p\Ağaç" 'Ağaç ı' 0

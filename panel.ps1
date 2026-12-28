@@ -309,8 +309,11 @@ $projRoot = Get-Pref ProjRoot
 if (-not $projRoot) { $projRoot = Join-Path $HOME $(if (Test-Path -LiteralPath (Join-Path $HOME 'projeler')) { 'projeler' } else { $L.projDir }) }
 $openFlags = [string](Get-Pref OpenMode)   # çift tık / ▶: '' ya da '--continue'
 $claudeExe = (Get-Command claude -ErrorAction SilentlyContinue).Source
-# logo için .exe şart: npm kurulumu önce claude.ps1/.cmd verir, onlarda ikon yok
-$claudeIco = (Get-Command claude -All -CommandType Application -ErrorAction SilentlyContinue | Where-Object Extension -eq '.exe' | Select-Object -First 1).Source
+# logo için .exe şart: npm kurulumunda PATH'te yalnız claude.ps1/.cmd olur (ikonsuz), exe yanındaki paketin içinde
+function Get-ClaudeIco($cmds = @(Get-Command claude -All -CommandType Application -ErrorAction SilentlyContinue | ForEach-Object Source)) {
+    $cmds | ForEach-Object { if ($_ -like '*.exe') { $_ } else { Join-Path (Split-Path $_) 'node_modules\@anthropic-ai\claude-code\bin\claude.exe' } } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+}
+$claudeIco = Get-ClaudeIco
 # Claude hesapları: 0 = ~\.claude (varsayılan), n = ~\.claude-(n+1); CLAUDE_CONFIG_DIR ayrı klasörü gösterince giriş/geçmiş ayrı tutulur
 $mainDir = Join-Path $HOME '.claude'
 function Get-AccDir([int]$a) { if ($a -gt 0) { Join-Path $HOME ".claude-$($a + 1)" } else { $mainDir } }
@@ -2742,7 +2745,7 @@ $timer.Start()
 $f.Add_Activated({ if (((Get-Date) - $lastRefresh).TotalSeconds -gt 30 -and -not $edit.Visible) { Refresh-List } })
 
 # eski panel kısayolları konsol programı açıyordu (powershell.exe / conhost.exe: terminal sekmesi): başlatıcıya çevir
-foreach ($pl in (Join-Path $desk 'Claunchpad.lnk'), $startLnk) { if ((Test-Path -LiteralPath $pl) -and $shell.CreateShortcut($pl).TargetPath -match '\\(powershell|conhost)\.exe$') { Set-PanelLnk $pl $(if ($pl -eq $startLnk) { '-Tray' }) } }
+foreach ($pl in (Join-Path $desk 'Claunchpad.lnk'), $startLnk) { if ((Test-Path -LiteralPath $pl) -and ($shell.CreateShortcut($pl).TargetPath -match '\\(powershell|conhost)\.exe$' -or ($claudeIco -and -not [IO.File]::Exists(($shell.CreateShortcut($pl).IconLocation -replace ',-?\d+$'))))) { Set-PanelLnk $pl $(if ($pl -eq $startLnk) { '-Tray' }) } }
 # eski kısayollar: claude terminal başlığını değiştirmesin
 foreach ($it in Get-Items) { try { $k = Get-Link $it.Lnk
     if ($k.Arguments -notmatch 'DISABLE_TERMINAL_TITLE') { $k.Arguments = $k.Arguments -replace "WindowTitle='([^']*)'; ", 'WindowTitle=''$1''; $$env:CLAUDE_CODE_DISABLE_TERMINAL_TITLE=''1''; '; $k.Save() }
