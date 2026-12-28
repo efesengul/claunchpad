@@ -33,6 +33,11 @@ try {
     Check 'simge: doğrudan exe' ((Get-ClaudeIco "$t\bin\claude.exe") -eq "$t\bin\claude.exe")
     Check 'simge: dosya yoksa boş' (-not (Get-ClaudeIco "$t\yok\claude.exe"))
 
+    # ---- logo: web sitesi simgesi bulunur, indirilen başka projelerin logosu alınmaz
+    New-Item -ItemType Directory "$t\logo\a\site", "$t\logo\b\kurulum\x" | Out-Null; 'x' | Out-File "$t\logo\a\site\apple-touch-icon.png"; 'x' | Out-File "$t\logo\b\kurulum\x\logo.png"
+    Check 'logo: site simgesi' ((Find-Logo "$t\logo\a" 'a') -eq "$t\logo\a\site\apple-touch-icon.png")
+    Check 'logo: kurulum klasörü atlanır' (-not (Find-Logo "$t\logo\b" 'b'))
+
     # ---- kısayollar: Claude - <ad>.lnk, masaüstü + bir alt klasör
     New-Item -ItemType Directory "$t\p\Ağaç", "$t\p\b", "$desk\Claude WPS" | Out-Null
     Set-Shortcut "$t\p\Ağaç" 'Ağaç ı' 0

@@ -372,11 +372,12 @@ function Find-Logo([string]$dir, [string]$name) {
             if ($i) { $p = Join-Path (Split-Path $f) $i; if (Test-Path -LiteralPath $p) { return (Resolve-Path -LiteralPath $p).Path } }
         }
     }
-    foreach ($c in 'web\icon.png', 'assets\images\icon.png', 'assets\icon.png', 'public\brand\logo.png', 'public\logo.png', 'brand\logo.png', 'logo.png', 'icon.png', 'mobile\assets\icon.png') {
+    foreach ($c in 'web\icon.png', 'assets\images\icon.png', 'assets\icon.png', 'public\brand\logo.png', 'public\logo.png', 'brand\logo.png', 'logo.png', 'icon.png', 'mobile\assets\icon.png',
+        'icons\icon-512.png', 'public\icon-512.png', 'site\icon-512.png', 'apple-touch-icon.png', 'public\apple-touch-icon.png', 'site\apple-touch-icon.png', 'site\assets\apple-touch-icon.png', 'public\icons\apple-touch-icon-180x180.png') {   # web siteleri
         $p = Join-Path $dir $c; if (Test-Path -LiteralPath $p) { return $p }
     }
     Get-ChildItem -LiteralPath $dir -Recurse -Depth 3 -File -Filter '*logo*.png' -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -notmatch '\\(node_modules|tools|dist|out|\.git)\\' -and -not $_.FullName.StartsWith("$iconDir\", 'OrdinalIgnoreCase') } |   # panelin kendi icons\ klasörü başka projenin logosunu içerir
+        Where-Object { $_.FullName -notmatch '\\(node_modules|tools|dist|out|kurulum|vendor|_arsiv|\.git)\\' -and -not $_.FullName.StartsWith("$iconDir\", 'OrdinalIgnoreCase') } |   # panelin kendi icons\ klasörü başka projenin logosunu içerir
         Sort-Object Name -Descending |
         Select-Object -First 1 -ExpandProperty FullName
 }
