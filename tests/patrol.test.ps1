@@ -40,6 +40,25 @@ Check 'plan işleri' ((@(Get-PlanTasks "x`r`n- [ ] bir {0}`r`n- [x] biten`r`n- [
 New-Item -ItemType Directory "$t\son\2026-01-01_0100\A", "$t\son\2026-01-02_0100\A", "$t\son\2026-01-03_0100\B" | Out-Null; 'r' | Out-File "$t\son\2026-01-01_0100\A\DEVRIYE-RAPOR.md"
 Check 'son devriye: raporsuz gece sayılmaz' ((Get-LastPatrol 'A' "$t\son") -eq '2026-01-01_0100' -and (Get-LastPatrol 'B' "$t\son") -eq '')
 
+# açık oturum: yalnızca yeni konuşma kaydı meşgul sayılır
+$cj = "$t\ev\.claude-2\projects\$(Encode-ClaudePath "$t\proj")"; New-Item -ItemType Directory $cj | Out-Null; 'x' | Out-File "$cj\a.jsonl"
+Check 'meşgul: yeni konuşma' (Test-ProjectBusy "$t\proj" "$t\ev")
+(Get-Item "$cj\a.jsonl").LastWriteTime = (Get-Date).AddHours(-1)
+Check 'meşgul değil: eski konuşma' (-not (Test-ProjectBusy "$t\proj" "$t\ev"))
+# uzak sürüm: güncel, geride, uzaksız
+$ErrorActionPreference = 'Continue'   # git bilgi satırlarını stderr'e yazar
+$g = "$t\git"; New-Item -ItemType Directory $g | Out-Null
+git init -q --bare -b main "$g\uzak.git" 2>$null; git clone -q "$g\uzak.git" "$g\a" 2>$null
+function Add-Commit($d, $m) { git -C $d -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m $m 2>$null }
+git -C "$g\a" checkout -q -B main 2>$null; Add-Commit "$g\a" 1; git -C "$g\a" push -q origin main 2>$null
+git clone -q "$g\uzak.git" "$g\b" 2>$null
+Check 'uzak: güncel klasör' (-not (Test-ProjectBehind "$g\b"))
+Add-Commit "$g\b" yerel; Check 'uzak: yerel ilerideyse sorun yok' (-not (Test-ProjectBehind "$g\b"))
+Add-Commit "$g\a" 2; git -C "$g\a" push -q origin main 2>$null
+Check 'uzak: geride kalan klasör' (Test-ProjectBehind "$g\b")
+Check 'uzak: depo değilse engel yok' (-not (Test-ProjectBehind "$t\work"))
+$ErrorActionPreference = 'Stop'
+
 # adım akışı: plan, iki iş; ilk hata durdurur (gerçek Claude ve kayıt defteri yok)
 function Get-Pref { 'x' }; function Set-Pref { }
 $script:calls = @(); $script:failAt = 0

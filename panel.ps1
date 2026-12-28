@@ -216,7 +216,7 @@ $L = @{
     pPrompt = "DEVRİYE MODU. Kullanıcı uyuyor: hiçbir soru sorma, onay bekleme, proaktif çalış. Bu klasör projenin devriye için alınmış kopyası; yalnızca bu klasörün içinde çalış, orijinal projeye ({0}) ve klasör dışındaki hiçbir şeye yazma. Önce en son nerede kalındığını, kullanıcının ne istediğini ve planda neler olduğunu çıkar (önceki konuşmalar, git log, README, CLAUDE.md, TODO/plan notları); kullanıcının reddettiği yönleri geri getirme, uydurma veri ya da içerik yazma. Dosya silme, taşıma ya da yeniden adlandırma yapma (engellidir); gereksiz dosyaları ve klasör düzeni önerini raporda 'Silinmesi önerilenler' başlığına yaz, kararı kullanıcı verir. Dışarıya giden, para ya da kredi harcayan ya da geri alınamayan işleri (push, deploy, mağazaya yükleme, e-posta, ödeme, paylaşım, ücretli üretim) YAPMA; hazırla ve raporda belirt. Önceki devriyelerin raporları {1} altındaki tarihli klasörlerde ({2}\DEVRIYE-RAPOR.md; işlenmemişse {2}\calisma\DEVRIYE-RAPOR.md); yalnızca oku. Sonunda bu klasöre DEVRIYE-RAPOR.md yaz (Türkçe): bitenler, geliştirilenler, kullanıcının kararını bekleyenler, gelecek adımlar. Çalışırken karşılaştığın genel hataları ve eksikleri (kırık build, eksik araç/erişim, belirsiz istek, devriyenin kendisindeki aksaklıklar) DEVRIYE-SORUNLAR.md dosyasına madde madde yaz."
     pPlanStep = "ADIM 1: İNCELEME VE PLAN. Bu adımda kod ya da içerik değiştirme; yalnızca bu klasöre DEVRIYE-PLAN.md yaz (varsa testleri ve build'i çalıştırarak gerçek durumu gör). Bölümler: Durum (kanıtıyla), Geri bildirim (en önemli 5 sorun, önem sırasıyla, dürüstçe), Genişletilmiş plan (sıradaki aşamalar ve bitti ölçütleri), Kararını bekleyenler, Bu gecenin işleri. Son bölümde tam {0} iş olsun: en değerliden başla, her iş '- [ ] ' ile başlayan TEK satır, bir oturumda bitecek kadar küçük, kabul ölçütü satırın içinde. Kullanıcı kararı, dış hesap ya da yayın gerektiren iş yazma. '- [ ] ' biçimini başka yerde kullanma."
     pTaskStep = "ADIM 2: UYGULAMA. DEVRIYE-PLAN.md dosyasını oku ve YALNIZCA şu işi sonuna kadar bitir: {0}  Önce ilgili kodu ve onu kullanan yerleri oku, projenin kendi tarzında uygula; testleri, tip denetimini ve build'i çalıştır, arayüz değiştiyse ekran görüntüsüne kendin bak. İş yanlış ya da gereksiz çıkarsa zorlama, nedenini yaz. Bitince DEVRIYE-RAPOR.md dosyasına kısa bir bölüm ekle (öncekileri silme): ne değişti, nasıl doğrulandı, ne doğrulanamadı."
-    pNoTasks = 'plan adımı iş listesi yazmadı (DEVRIYE-PLAN.md)'; pConflict = 'İşlenmedi, devriye sürerken projede şu dosyalar değişmiş: {0} · çalışma kopyası: {1}'
+    pNoTasks = 'plan adımı iş listesi yazmadı (DEVRIYE-PLAN.md)'; pBusy = 'Atlandı: bu projede açık bir oturum çalışıyordu'; pBehind = 'Atlandı: uzak depoda bu klasörde olmayan commit var; önce projeyi güncelle (git pull)'; pConflict = 'İşlenmedi, devriye sürerken projede şu dosyalar değişmiş: {0} · çalışma kopyası: {1}'
     pVerify = "DEVRİYE KONTROLÜ. Bu klasör, {0} projesinin devriye sırasında değiştirilmiş kopyası; değişmemiş hali {1} klasöründe. İkisini karşılaştır (dosya listesi, git diff, önemli dosyalar). Yapanın raporuna güvenme; testleri ve build'i kendin çalıştır. Veri kaybı, silinmiş ya da bozulmuş önemli dosya, çalışmayan kod/build, açığa çıkmış sır gibi bir sorun var mı bak; küçük sorunları bu klasörde düzelt. Soru sorma; bu klasör dışında hiçbir şeye yazma. Sonunda DEVRIYE-RAPOR.md dosyasının en altına kısa kontrol notunu ve tek başına şu satırlardan birini ekle: VERDICT: OK  ya da  VERDICT: REJECT - <neden>"
     trayShow = 'Claunchpad''i göster'; quit = 'Çıkış'; logoTip = 'Logo değiştir (tıkla ya da görsel sürükle)'; dirty = 'kaydedilmemiş değişiklik var'
     viewer = 'Oynatıcı'; viewTitle = 'Claunchpad Oynatıcı'; mView = 'Oynatıcıda aç'; viewTip = 'Projelerde üretilen görsel, video ve PDF''ler tek yerde, en yenisi üstte'
@@ -285,7 +285,7 @@ $L = @{
     pPrompt = "PATROL MODE. The user is asleep: ask no questions, wait for no approval, work proactively. This folder is a patrol copy of the project; work only inside it and never write to the original project ({0}) or anything outside this folder. First work out where things were left off, what the user wants and what was planned (past conversations, git log, README, CLAUDE.md, TODO/plan notes); do not bring back directions the user rejected and do not invent data or content. Do not delete, move or rename files (blocked); list useless files and folder layout suggestions in the report under 'Suggested for removal', the user decides. Do NOT do anything outbound, irreversible or that spends money or credits (push, deploy, store upload, email, payment, posting, paid generation); prepare it and note it in the report. Reports of earlier patrols are in the dated folders under {1} ({2}\DEVRIYE-RAPOR.md; if not applied, {2}\calisma\DEVRIYE-RAPOR.md); read only. Finally write DEVRIYE-RAPOR.md in this folder: done, improved, waiting for the user's decision, next steps. List the general errors and gaps you hit while working (broken build, missing tool/access, unclear request, problems with the patrol itself) as bullets in DEVRIYE-SORUNLAR.md."
     pPlanStep = "STEP 1: REVIEW AND PLAN. Do not change code or content in this step; only write DEVRIYE-PLAN.md in this folder (run existing tests and the build to see the real state). Sections: Status (with evidence), Feedback (the 5 most important problems, ranked, honest), Extended plan (next stages and how to tell they are done), Waiting for the user's decision, Tonight's tasks. The last section holds exactly {0} tasks: most valuable first, each a SINGLE line starting with '- [ ] ', small enough for one session, with its acceptance criterion in the line. No tasks that need a user decision, an outside account or a release. Do not use '- [ ] ' anywhere else."
     pTaskStep = "STEP 2: IMPLEMENT. Read DEVRIYE-PLAN.md and finish ONLY this task, all the way: {0}  First read the code involved and its callers, follow the project's own style; run the tests, type check and build, and look at a screenshot yourself if the interface changed. If the task turns out wrong or unnecessary, do not force it; write why. When done, append a short section to DEVRIYE-RAPOR.md (keep earlier ones): what changed, how it was verified, what could not be verified."
-    pNoTasks = 'the plan step wrote no task list (DEVRIYE-PLAN.md)'; pConflict = 'Not applied, these files changed in the project during the patrol: {0} · working copy: {1}'
+    pNoTasks = 'the plan step wrote no task list (DEVRIYE-PLAN.md)'; pBusy = 'Skipped: an open session was working on this project'; pBehind = 'Skipped: the remote has commits this folder does not; update the project first (git pull)'; pConflict = 'Not applied, these files changed in the project during the patrol: {0} · working copy: {1}'
     pVerify = "PATROL CHECK. This folder is a copy of the project {0} changed during the patrol; the unchanged version is in {1}. Compare them (file list, git diff, key files). Do not trust the worker's report; run the tests and build yourself. Look for data loss, deleted or corrupted important files, broken code/build, exposed secrets; fix small issues in this folder. Ask no questions; write nothing outside this folder. Finally append a short check note to the bottom of DEVRIYE-RAPOR.md and, on its own line, one of: VERDICT: OK  or  VERDICT: REJECT - <reason>"
     trayShow = 'Show Claunchpad'; quit = 'Quit'; logoTip = 'Change logo (click or drop an image)'; dirty = 'uncommitted changes'
     viewer = 'Viewer'; viewTitle = 'Claunchpad Viewer'; mView = 'Open in viewer'; viewTip = 'Images, videos and PDFs your projects produce, in one place, newest first'
@@ -959,6 +959,23 @@ function Invoke-PatrolWork($it, [string]$work, [string]$prompt, [string]$log, [s
         $err = Invoke-PatrolStep $it $work "$prompt`n`n$($L.pTaskStep.Replace('{0}', $t))" "$log-1-$k.txt" $patrolStep $model; if ($err) { return $err } }
     Set-Pref PatrolNow $now
 }
+# son 20 dk'da konuşması ilerleyen bir Claude oturumu var mı (28.12: açık oturumla aynı dosyalarda çalışıldı, iş çakıştı)
+function Test-ProjectBusy([string]$dir, [string]$root = $HOME) {
+    $t = (Get-Date).AddMinutes(-20); $enc = Encode-ClaudePath $dir
+    foreach ($h in Get-ChildItem -LiteralPath $root -Directory -Force -Filter '.claude*') { $q = Join-Path $h.FullName "projects\$enc"
+        if ((Test-Path -LiteralPath $q) -and (Get-ChildItem -LiteralPath $q -Recurse -Filter *.jsonl | Where-Object LastWriteTime -gt $t | Select-Object -First 1)) { return $true } }
+    $false
+}
+# uzaktaki dalın ucu yerelde yoksa klasör eskidir. Depo değilse, uzak yoksa ya da ulaşılamıyorsa engel sayılmaz; yalnızca okur
+function Test-ProjectBehind([string]$dir) {
+    if (-not (Test-Path -LiteralPath (Join-Path $dir '.git')) -or -not (Get-Command git -ErrorAction SilentlyContinue)) { return $false }
+    $old = $env:GIT_TERMINAL_PROMPT, $env:GCM_INTERACTIVE; $env:GIT_TERMINAL_PROMPT = '0'; $env:GCM_INTERACTIVE = 'never'
+    try {
+        $b = [string](git -C $dir branch --show-current 2>$null); if (-not $b) { return $false }
+        $sha = ([string](git -C $dir ls-remote origin "refs/heads/$b" 2>$null) -split '\s')[0]; if (-not $sha) { return $false }
+        git -C $dir merge-base --is-ancestor $sha HEAD 2>$null; $LASTEXITCODE -ne 0
+    } finally { $env:GIT_TERMINAL_PROMPT, $env:GCM_INTERACTIVE = $old }
+}
 # projenin raporu olan en son devriye (yoksa ''): sıra en uzun süredir bakılmayan projeden başlar
 function Get-LastPatrol([string]$safe, [string]$root = $patrolRoot) {
     [string](Get-ChildItem -LiteralPath $root -Directory | Where-Object { $_.Name -match '^\d{4}-\d\d-\d\d_\d{4}$' -and ((Test-Path -LiteralPath "$($_.FullName)\$safe\DEVRIYE-RAPOR.md") -or (Test-Path -LiteralPath "$($_.FullName)\$safe-DEVRIYE-RAPOR.md")) } |
@@ -1012,14 +1029,17 @@ function Start-Patrol {
     $null = [N]::SetThreadExecutionState(2147483649)   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED: bitene kadar uyuma
     try {
         $i = 0
-        foreach ($it in $items) {
+        $late = @{}
+        for ($q = 0; $q -lt $items.Count; $q++) { $it = $items[$q]
             $i++; if ((Get-Pref PatrolStop) -or $allSpent) { break }
+            $busy = -not $it.Self -and (Test-ProjectBusy $it.Dir)
+            if ($busy -and -not $late[$it.Name]) { $late[$it.Name] = $true; $items += $it; continue }   # sona kalsın, o zamana durulmuş olabilir
             Set-Pref PatrolNow "$($it.Name) ($i/$($items.Count))"
             $safe = $it.Name -replace '[\\/:*?"<>|]', ''; $bak = Join-Path $run "$safe\onceki"; $work = Join-Path $run "$safe\calisma"; $log = Join-Path $run "$safe\claude"
             Write-Host "[$(Get-Date -Format HH:mm)] $($it.Name)" -ForegroundColor Cyan
             $report = $issues = $who = ''
             $status = try {
-                if (-not (Get-ChildItem -LiteralPath $it.Dir -Force | Where-Object Name -ne '.git' | Select-Object -First 1)) { $L.pEmpty } else {
+                if (-not (Get-ChildItem -LiteralPath $it.Dir -Force | Where-Object Name -ne '.git' | Select-Object -First 1)) { $L.pEmpty } elseif ($busy) { $L.pBusy } elseif (-not $it.Self -and (Test-ProjectBehind $it.Dir)) { $L.pBehind } else {
                 Remove-OldPatrols $safe $run   # yer kontrolünden önce: eski kopyaların yeri yeni yedeğe kalsın
                 # yedek + çalışma kopyası için yer yoksa hiç başlama: yarım yedekle devriye olmaz
                 $sz = Get-TreeBytes $it.Dir; $free = (Get-PSDrive (Split-Path $patrolRoot -Qualifier).TrimEnd(':')).Free
