@@ -6,10 +6,11 @@
 # panel.ps1 -Tray -> pencere açılmadan tepside başlar (Windows ile başlat)
 # panel.ps1 -Patrol -> devriye modu: tüm projelerde gözetimsiz claude çalıştırır, sabah raporu yazar
 # panel.ps1 -Guard -> devriyedeki Claude'un PreToolUse kancası: silmeyi ve çalışma klasörü dışına yazmayı engeller
+# panel.ps1 -StepHook -> devriye oturumunun durum kancası: adım bitti mi, limit mi doldu (UserPromptSubmit, Stop, StopFailure)
 # panel.ps1 -View [-Open <dosya>] [-Proj <proje>] -> oynatıcı: projelerde üretilen görsel/video/PDF'ler tek pencerede
 # panel.ps1 -ViewHook -> Claude'un Stop kancası: cevapta adı geçen görsel/video/PDF'leri oynatıcıda açar
 # panel.ps1 -IdeasHost -> Fikirler (fikir defteri) sayfasının yerel sunucusu; panelin Fikirler düğmesi başlatır
-param([switch]$NoUI, [switch]$Install, [switch]$Settings, [switch]$Tray, [switch]$Patrol, [switch]$Guard, [switch]$View, [switch]$ViewHost, [switch]$ViewHook, [switch]$IdeasHost, [string]$Open, [string]$Proj, [string]$Transcript, [string]$Cwd)
+param([switch]$NoUI, [switch]$Install, [switch]$Settings, [switch]$Tray, [switch]$Patrol, [switch]$Guard, [switch]$StepHook, [switch]$View, [switch]$ViewHost, [switch]$ViewHook, [switch]$IdeasHost, [string]$Open, [string]$Proj, [string]$Transcript, [string]$Cwd)
 
 # Claude'un son cevabında (son kullanıcı mesajından beri) geçen ve var olan medya dosyaları, geçiş sırasıyla
 $mediaRx = 'png|jpe?g|gif|webp|bmp|svg|avif|mp4|webm|mov|m4v|mkv|ogv|mp3|wav|m4a|ogg|flac|aac|pdf'
@@ -96,7 +97,19 @@ $outRx = '(?i)\bgit\s+push\b|\b(npm|pnpm|yarn|bun)\s+publish\b|\bgh\s+(pr\s+(cre
 $linkRx = '(?i)\bmklink\b|-ItemType\s+["'']?(Junction|SymbolicLink|HardLink)|\bln\s+-\w*s|\b(os|fs)\.(symlink|link)(Sync)?\b|\bcreateSymbolicLink'
 # komutta yolu geçen yer: C:\a\b, C:/a/b, /c/a/b ve ~/ aynı biçime
 function ConvertTo-GuardPath([string]$s) { ($s -replace '\\', '/' -replace '(?i)(^|[\s"''=(])/(?:mnt/)?([a-z])/', '$1$2:/' -replace '(^|[\s"''=(])~/', "`$1$($HOME -replace '\\', '/')/").ToLower() }
+# adımın durumu dosyada: 1. satır busy | done | bg (arka planda iş sürüyor) | fail, sonrası Claude'un son cevabı ya da hata
+if ($StepHook) {
+    if (-not $env:CLAUNCHPAD_STEP) { exit 0 }
+    $s = 'fail'; $m = ''
+    try { [Console]::InputEncoding = [Text.Encoding]::UTF8; $j = [Console]::In.ReadToEnd() | ConvertFrom-Json; $m = [string]$j.last_assistant_message
+        if ($j.hook_event_name -eq 'UserPromptSubmit') { $s = 'busy' }
+        elseif ($j.hook_event_name -eq 'Stop') { $s = $(if (@($j.background_tasks | Where-Object { $_ }).Count) { 'bg' } else { 'done' }) }
+        else { $m = "$($j.error) $($j.error_details) $m" }
+    } catch { $m = "hook: $($_.Exception.Message)" }
+    [IO.File]::WriteAllText($env:CLAUNCHPAD_STEP, "$s`n$m"); exit 0
+}
 if ($Guard) {
+  if ($env:CLAUNCHPAD_STEP) { try { [IO.File]::WriteAllText($env:CLAUNCHPAD_STEP, "busy`n") } catch {} }   # araç çalışıyor: adım sürüyor
   # hata olursa (bozuk girdi, beklenmeyen durum) izin verme: exit 2 dışındaki çıkışlar araç çağrısını geçirir
   try {
     [Console]::InputEncoding = [Text.Encoding]::UTF8
@@ -193,7 +206,7 @@ $L = @{
     secLook = 'GÖRÜNÜM'; secBeh = 'DAVRANIŞ'; secGen = 'GENEL'; secKeys = 'KLAVYE'
     theme = 'Tema'; thDark = 'Koyu'; thGraphite = 'Grafit'; thLight = 'Açık'; accentLbl = 'Vurgu rengi'; density = 'Yoğunluk'; dComfy = 'Rahat'; dCompact = 'Sıkı'; showAcc = 'Claude hesabını göster'; showBranch = 'Git dalını göster'
     fontSize = 'Yazı boyutu'; fsS = 'Küçük'; fsM = 'Normal'; fsL = 'Büyük'; sortLbl = 'Sıralama'
-    mobile = 'Mobilden erişim'; mobileDesc = 'Yeni terminaller telefondaki Claude uygulamasında (Code) görünür.'
+    mobile = 'Mobilden erişim'; mobileAll = 'Tüm hesaplar'; mobileMain = 'Ana hesap'; mobileDesc = 'Yeni terminaller telefondaki Claude uygulamasında (Code) çıkar.'
     trayLbl = 'Kapatınca tepside çalış'; startup = 'Windows ile başlat'; hotkey = 'Ctrl+Alt+Space ile aç'; on = 'Açık'; off = 'Kapalı'; show = 'Göster'
     keys = "Ctrl+K|Proje ara (tüm sekmelerde)`nEnter  ·  Shift+Enter|Aç  ·  son konuşmaya devam et`nCtrl+Shift+Enter|Listedekilerin hepsini aç`nF2|Yeniden adlandır`nCtrl+P|Sabitle`nAlt+↑ / Alt+↓|Sırayı değiştir`nCtrl+Tab  ·  Ctrl+1…9|Sekme değiştir`nCtrl+T  ·  Ctrl+N  ·  Ctrl+O|Yeni sekme  ·  yeni proje  ·  klasör ekle`nCtrl+Alt+Space|Paneli her yerden aç"
     prio = 'Devriye önceliği (devriye yüksekten başlar)'; prioNames = 'Odaklan|Yüksek|Orta|Düşük|Çalıştırma'; patrol = 'Devriye modu'; patrolOff = 'Devriye: kapalı'; patrolOn = 'Devriye açık · {0}'; patrolStopping = 'Durduruluyor…'; patrolDesc = 'Gece tüm projeleri sırayla gözetimsiz çalıştırır, sabah rapor verir. Tıkla: aç / kapat · Sağ tık: son rapor'
@@ -211,13 +224,17 @@ $L = @{
     pSelf = 'BU CLAUNCHPAD''İN KENDİSİ. Devriyelerde biriken hata ve eksik listesini oku ({0}) ve Claunchpad V3 için hem devriye modunu hem paneli geliştir; CLAUDE.md kurallarına uy.'
     patrolAsk = "Devriye başlasın mı?`n`nHer proje için önce birebir yedek alınır, Claude yeni bir çalışma kopyasında soru sormadan çalışır (izin istemeden). İkinci bir kontrol onaylarsa değişiklikler projeye işlenir; onaylamazsa proje hiç değişmez.`n`nKlasör: {0}`nProjelerinde hiçbir dosya silinmez ya da taşınmaz; devriye yalnızca yeni ve değişen dosyaları yazar. Push, yayın, deploy ve proje klasörüne komutla erişim engellidir. Bilgisayar bitene kadar uyumaz, bitince uyku moduna geçer."
     pDone = 'Projeye işlendi (eski hali: {0})'; pHeld = 'İşlenmedi, inceleme bekliyor: {0}'; pFail = 'Hata: {0}'; pBrief = 'Sabah briefing'; pNotApplied = 'projeye işlenmedi, proje değişmedi; çalışma kopyası: {0}'; pLast = 'Son sabah briefing''ini aç'; pFolder = 'Devriye klasörünü aç'
+    pSumCols = 'Proje|Durum|Biten iş|Süre|Model · hesap'; pSumStates = 'Hata|Bekliyor|Atlandı|İşlendi'; pMin = '{0} dk'
     pPrev = 'Bu projenin önceki devriyeleri (yeniden eskiye; durum ve rapor yolu): {0}. Önceki devriye işlenmediyse ya da hata ile bittiyse onun yaptıkları projede yoktur: gerekirse o klasörün calisma kopyasından okuyup buraya al.'; pNoPrev = 'Bu proje için önceki devriye raporu yok; bağlamı proje dosyalarından ve önceki konuşmalardan çıkar.'
     pApply = 'Kontrol onaylarsa bu klasör projeye kendiliğinden işlenir (DEVRIYE-RAPOR.md, DEVRIYE-SORUNLAR.md ve DEVRIYE-PLAN.md hariç); "orijinale kopyalanacaklar" listesi gerekmez. Yalnızca yeni ve değişen dosyalar işlenir; silme ve taşıma projeye hiç yansımaz. Geçici dosyalar için TEMP kullan; TEMP bu devriyenin klasörüne yönlendirildi.'
-    pPrompt = "DEVRİYE MODU. Kullanıcı uyuyor: hiçbir soru sorma, onay bekleme, proaktif çalış. Bu klasör projenin devriye için alınmış kopyası; yalnızca bu klasörün içinde çalış, orijinal projeye ({0}) ve klasör dışındaki hiçbir şeye yazma. Önce en son nerede kalındığını, kullanıcının ne istediğini ve planda neler olduğunu çıkar (önceki konuşmalar, git log, README, CLAUDE.md, TODO/plan notları); kullanıcının reddettiği yönleri geri getirme, uydurma veri ya da içerik yazma. Dosya silme, taşıma ya da yeniden adlandırma yapma (engellidir); gereksiz dosyaları ve klasör düzeni önerini raporda 'Silinmesi önerilenler' başlığına yaz, kararı kullanıcı verir. Dışarıya giden, para ya da kredi harcayan ya da geri alınamayan işleri (push, deploy, mağazaya yükleme, e-posta, ödeme, paylaşım, ücretli üretim) YAPMA; hazırla ve raporda belirt. Önceki devriyelerin raporları {1} altındaki tarihli klasörlerde ({2}\DEVRIYE-RAPOR.md; işlenmemişse {2}\calisma\DEVRIYE-RAPOR.md); yalnızca oku. Sonunda bu klasöre DEVRIYE-RAPOR.md yaz (Türkçe): bitenler, geliştirilenler, kullanıcının kararını bekleyenler, gelecek adımlar. Çalışırken karşılaştığın genel hataları ve eksikleri (kırık build, eksik araç/erişim, belirsiz istek, devriyenin kendisindeki aksaklıklar) DEVRIYE-SORUNLAR.md dosyasına madde madde yaz."
-    pPlanStep = "ADIM 1: İNCELEME VE PLAN. Bu adımda kod ya da içerik değiştirme; yalnızca bu klasöre DEVRIYE-PLAN.md yaz (varsa testleri ve build'i çalıştırarak gerçek durumu gör). Bölümler: Durum (kanıtıyla), Geri bildirim (en önemli 5 sorun, önem sırasıyla, dürüstçe), Genişletilmiş plan (sıradaki aşamalar ve bitti ölçütleri), Kararını bekleyenler, Bu gecenin işleri. Son bölümde tam {0} iş olsun: en değerliden başla, her iş '- [ ] ' ile başlayan TEK satır, bir oturumda bitecek kadar küçük, kabul ölçütü satırın içinde. Kullanıcı kararı, dış hesap ya da yayın gerektiren iş yazma. '- [ ] ' biçimini başka yerde kullanma."
-    pTaskStep = "ADIM 2: UYGULAMA. DEVRIYE-PLAN.md dosyasını oku ve YALNIZCA şu işi sonuna kadar bitir: {0}  Önce ilgili kodu ve onu kullanan yerleri oku, projenin kendi tarzında uygula; testleri, tip denetimini ve build'i çalıştır, arayüz değiştiyse ekran görüntüsüne kendin bak. İş yanlış ya da gereksiz çıkarsa zorlama, nedenini yaz. Bitince DEVRIYE-RAPOR.md dosyasına kısa bir bölüm ekle (öncekileri silme): ne değişti, nasıl doğrulandı, ne doğrulanamadı."
+    pPrompt = "DEVRİYE MODU. Kullanıcı uyuyor: hiçbir soru sorma, onay bekleme, proaktif çalış. Bu klasör projenin devriye için alınmış kopyası; yalnızca bu klasörün içinde çalış, orijinal projeye ({0}) ve klasör dışındaki hiçbir şeye yazma. Önce en son nerede kalındığını, kullanıcının ne istediğini ve planda neler olduğunu çıkar (önceki konuşmalar, git log, README, CLAUDE.md, TODO/plan notları); kullanıcının reddettiği yönleri geri getirme, uydurma veri ya da içerik yazma. Dosya silme, taşıma ya da yeniden adlandırma yapma (engellidir); gereksiz dosyaları ve klasör düzeni önerini raporda 'Silinmesi önerilenler' başlığına yaz, kararı kullanıcı verir. Dışarıya giden, para ya da kredi harcayan ya da geri alınamayan işleri (push, deploy, mağazaya yükleme, e-posta, ödeme, paylaşım, ücretli üretim) YAPMA; hazırla ve raporda belirt. Önceki devriyelerin raporları {1} altındaki tarihli klasörlerde ({2}\DEVRIYE-RAPOR.md; işlenmemişse {2}\calisma\DEVRIYE-RAPOR.md); yalnızca oku. Bu klasördeki DEVRIYE-RAPOR.md'yi ilk dakikalarda aç, ilerledikçe güncelle (adım yarıda kesilirse yapılanlar kaybolmasın; yalnız plan yazılan adımda gerekmez); kurulumu beklerken testsiz yapılabilecek işi yap. Raporun en üstünde tek satır 'Sabah şuna bak: ...' dursun (kullanıcı önce hangi dosyayı ya da sayfayı açsın); sabah özetine bu satır girer. Rapor sonunda şunları içersin (Türkçe): bitenler, geliştirilenler, kullanıcının kararını bekleyenler, gelecek adımlar. Çalışırken karşılaştığın genel hataları ve eksikleri (kırık build, eksik araç/erişim, belirsiz istek, devriyenin kendisindeki aksaklıklar) DEVRIYE-SORUNLAR.md dosyasına madde madde yaz."
+    pPlanStep = "ADIM 1: İNCELEME VE PLAN. Bu adımda kod ya da içerik değiştirme; yalnızca bu klasöre DEVRIYE-PLAN.md yaz (varsa testleri ve build'i çalıştırarak gerçek durumu gör). Önce kullanıcının son konuşmalardaki sözlerini, kayıtlı kararlarını (belleğin) ve yarım kalmış, commit edilmemiş işleri oku; yarım iş varsa ilk sırada onu tamamlat, önceki devriyelerde biten işi yineleme. Bölümler: Yön (kullanıcının istediği, reddettiği, yasaklar), Durum (kanıtıyla), Geri bildirim (en önemli 5 sorun, önem sırasıyla, dürüstçe), Genişletilmiş plan (sıradaki aşamalar ve bitti ölçütleri), Kararını bekleyenler, Bu gecenin işleri. Son bölümde tam {0} iş olsun: en değerliden başla, her iş '- [ ] ' ile başlayan TEK satır, bir oturumda bitecek kadar küçük, kabul ölçütü satırın içinde ve somut (hangi ekran, dosya ya da komutla görülecek). İşler kullanıcının sabah açınca fark edeceği türden olsun ve karışık olsun: içerik, UI/UX cilası, hata ya da hız, yeni fikir; projeye uymayan türü zorla ekleme, iki işi aynı dosyanın aynı yerine yazma. Süs, toplu yeniden düzenleme ve gereksiz soyutlama yazma. Kullanıcı kararı, dış hesap ya da yayın gerektiren iş yazma. '- [ ] ' biçimini başka yerde kullanma."
+    pTaskStep = "ADIM 2: UYGULAMA. DEVRIYE-PLAN.md dosyasını oku ve YALNIZCA şu işi sonuna kadar bitir: {0}  Önce ilgili kodu ve onu kullanan yerleri oku, projenin kendi tarzında uygula; testleri, tip denetimini ve build'i çalıştır, arayüz değiştiyse 390 ve 1440 px ekran görüntüsünü önce ve sonra kendin karşılaştır; 'çalışıyor' yetmez, sıradan, boş ya da dengesiz duran yeri düzelt. İçerikte her bilgi açılıp okunmuş kaynağa dayansın. Yeni bir fikri koda dökmeden önce projenin plan belgesine kısa öneri olarak yaz (ne, kime yarar, en küçük hâli, risk). Aynı anda en çok bir ağır süreç çalıştır, açtığın sunucu ve tarayıcıları kapat. İş yanlış ya da gereksiz çıkarsa zorlama, nedenini yaz. Bitince DEVRIYE-RAPOR.md dosyasına kısa bir bölüm ekle (öncekileri silme): ne değişti, nasıl doğrulandı (komut ve gerçek sonucu), ne doğrulanamadı, kullanıcı sabah hangi dosyaya ya da sayfaya baksın."
+    pMob = 'Devriye'; pMobPlan = 'plan'; pMobTask = 'iş'; pMobCheck = 'kontrol'; pMobAsk = 'Devriye adımı. Talimatın şu dosyada, tamamını oku ve uygula: {0}'; pMobFail = '{0}: telefondan izlenen oturum 90 saniyede başlamadı (büyük olasılıkla klasöre güven sorusu bekledi); bu projenin kalan adımları gizli kipte yapıldı'
+    pDir = 'KULLANICININ BU PROJE İÇİN YÖNÜ (öteki planlardan önce gelir; buradaki yasaklar kesindir):'
+    pCut = 'Süre doldu ({0}), iş yarım kaldı: {1}'; pCutCheck = "Süresi dolduğu için YARIM KALAN işler: {0}  Bunların bıraktığı değişiklikleri ayrıca incele: az kaldıysa tamamla; çalışmıyorsa, öteki işlerin değişikliklerini koruyarak o kısımları değişmemiş haline döndür; ikisi de olmuyorsa REJECT ver. Kontrol notunda hangi işin yarım kaldığını ve ne durumda bıraktığını yaz."
     pNoTasks = 'plan adımı iş listesi yazmadı (DEVRIYE-PLAN.md)'; pBusy = 'Atlandı: bu projede açık bir oturum çalışıyordu'; pBehind = 'Atlandı: uzak depoda bu klasörde olmayan commit var; önce projeyi güncelle (git pull)'; pConflict = 'İşlenmedi, devriye sürerken projede şu dosyalar değişmiş: {0} · çalışma kopyası: {1}'
-    pVerify = "DEVRİYE KONTROLÜ. Bu klasör, {0} projesinin devriye sırasında değiştirilmiş kopyası; değişmemiş hali {1} klasöründe. İkisini karşılaştır (dosya listesi, git diff, önemli dosyalar). Yapanın raporuna güvenme; testleri ve build'i kendin çalıştır. Veri kaybı, silinmiş ya da bozulmuş önemli dosya, çalışmayan kod/build, açığa çıkmış sır gibi bir sorun var mı bak; küçük sorunları bu klasörde düzelt. Soru sorma; bu klasör dışında hiçbir şeye yazma. Sonunda DEVRIYE-RAPOR.md dosyasının en altına kısa kontrol notunu ve tek başına şu satırlardan birini ekle: VERDICT: OK  ya da  VERDICT: REJECT - <neden>"
+    pVerify = "DEVRİYE KONTROLÜ. Bu klasör, {0} projesinin devriye sırasında değiştirilmiş kopyası; değişmemiş hali {1} klasöründe. İkisini karşılaştır (dosya listesi, git diff, önemli dosyalar). Yapanın raporuna güvenme; testleri ve build'i kendin çalıştır. Veri kaybı, silinmiş ya da bozulmuş önemli dosya, çalışmayan kod/build, açığa çıkmış sır, uydurma içerik ya da kaynak, kullanıcının reddettiği bir yönün geri gelmesi, işle ilgisiz değişiklik gibi bir sorun var mı bak; küçük sorunları bu klasörde düzelt. Soru sorma; bu klasör dışında hiçbir şeye yazma. Sonunda DEVRIYE-RAPOR.md dosyasının en altına kısa kontrol notunu ve tek başına şu satırlardan birini ekle: VERDICT: OK  ya da  VERDICT: REJECT - <neden>"
     trayShow = 'Claunchpad''i göster'; quit = 'Çıkış'; logoTip = 'Logo değiştir (tıkla ya da görsel sürükle)'; dirty = 'kaydedilmemiş değişiklik var'
     viewer = 'Oynatıcı'; viewTitle = 'Claunchpad Oynatıcı'; mView = 'Oynatıcıda aç'; viewTip = 'Projelerde üretilen görsel, video ve PDF''ler tek yerde, en yenisi üstte'
     ideas = 'Fikirler'; ideasTip = 'Instagram ve X yer imlerinden çıkan fikir notları'; ideasTitle = 'Fikir Defteri'; ideasPrompt = 'Yer imlerimi topla ve işle'
@@ -262,7 +279,7 @@ $L = @{
     secLook = 'APPEARANCE'; secBeh = 'BEHAVIOR'; secGen = 'GENERAL'; secKeys = 'KEYBOARD'
     theme = 'Theme'; thDark = 'Dark'; thGraphite = 'Graphite'; thLight = 'Light'; accentLbl = 'Accent color'; density = 'Density'; dComfy = 'Comfortable'; dCompact = 'Compact'; showAcc = 'Show Claude account'; showBranch = 'Show git branch'
     fontSize = 'Text size'; fsS = 'Small'; fsM = 'Normal'; fsL = 'Large'; sortLbl = 'Sort'
-    mobile = 'Mobile access'; mobileDesc = 'New terminals show up in the Claude app on your phone (Code).'
+    mobile = 'Mobile access'; mobileAll = 'All accounts'; mobileMain = 'Main account'; mobileDesc = 'New terminals show up in the Claude app on your phone (Code).'
     trayLbl = 'Keep running in the tray'; startup = 'Start with Windows'; hotkey = 'Open with Ctrl+Alt+Space'; on = 'On'; off = 'Off'; show = 'Show'
     keys = "Ctrl+K|Search projects (all tabs)`nEnter  ·  Shift+Enter|Open  ·  continue last conversation`nCtrl+Shift+Enter|Open everything in the list`nF2|Rename`nCtrl+P|Pin`nAlt+↑ / Alt+↓|Reorder`nCtrl+Tab  ·  Ctrl+1…9|Switch tab`nCtrl+T  ·  Ctrl+N  ·  Ctrl+O|New tab  ·  new project  ·  add folder`nCtrl+Alt+Space|Open the panel from anywhere"
     prio = 'Patrol priority (the patrol starts with high)'; prioNames = 'Focus|High|Medium|Low|Skip'; patrol = 'Patrol mode'; patrolOff = 'Patrol: off'; patrolOn = 'Patrol on · {0}'; patrolStopping = 'Stopping…'; patrolDesc = 'Runs every project unattended overnight and leaves a morning briefing. Click: on / off · Right-click: last report'
@@ -280,13 +297,17 @@ $L = @{
     pSelf = 'THIS IS CLAUNCHPAD ITSELF. Read the list of errors and gaps collected by patrols ({0}) and improve both patrol mode and the panel for Claunchpad V3; follow CLAUDE.md.'
     patrolAsk = "Start the patrol?`n`nEvery project is first backed up as-is, then Claude works in a new working copy without asking questions (permissions skipped). Changes are applied to the project only if a second check approves them; otherwise the project stays untouched.`n`nFolder: {0}`nNo file in your projects is ever deleted or moved; the patrol only writes new and changed files. Push, publish, deploy and shell access to the project folder are blocked. The computer stays awake until it finishes, then goes to sleep."
     pDone = 'Applied to the project (previous version: {0})'; pHeld = 'Not applied, waiting for review: {0}'; pFail = 'Error: {0}'; pBrief = 'Morning briefing'; pNotApplied = 'not applied, project unchanged; working copy: {0}'; pLast = 'Open the last morning briefing'; pFolder = 'Open the patrol folder'
+    pSumCols = 'Project|Status|Tasks done|Time|Model · account'; pSumStates = 'Error|Waiting|Skipped|Applied'; pMin = '{0} min'
     pPrev = 'Earlier patrols of this project (newest first; status and report path): {0}. If an earlier patrol was not applied or ended with an error, its work is not in the project: if needed, read it from that folder''s calisma copy and bring it here.'; pNoPrev = 'There is no earlier patrol report for this project; work out the context from the project files and past conversations.'
     pApply = 'If the check approves, this folder is applied to the project automatically (except DEVRIYE-RAPOR.md, DEVRIYE-SORUNLAR.md and DEVRIYE-PLAN.md); no "files to copy to the original" list is needed. Only new and changed files are applied; deletes and moves never reach the project. Use TEMP for temporary files; TEMP points into this patrol''s folder.'
-    pPrompt = "PATROL MODE. The user is asleep: ask no questions, wait for no approval, work proactively. This folder is a patrol copy of the project; work only inside it and never write to the original project ({0}) or anything outside this folder. First work out where things were left off, what the user wants and what was planned (past conversations, git log, README, CLAUDE.md, TODO/plan notes); do not bring back directions the user rejected and do not invent data or content. Do not delete, move or rename files (blocked); list useless files and folder layout suggestions in the report under 'Suggested for removal', the user decides. Do NOT do anything outbound, irreversible or that spends money or credits (push, deploy, store upload, email, payment, posting, paid generation); prepare it and note it in the report. Reports of earlier patrols are in the dated folders under {1} ({2}\DEVRIYE-RAPOR.md; if not applied, {2}\calisma\DEVRIYE-RAPOR.md); read only. Finally write DEVRIYE-RAPOR.md in this folder: done, improved, waiting for the user's decision, next steps. List the general errors and gaps you hit while working (broken build, missing tool/access, unclear request, problems with the patrol itself) as bullets in DEVRIYE-SORUNLAR.md."
-    pPlanStep = "STEP 1: REVIEW AND PLAN. Do not change code or content in this step; only write DEVRIYE-PLAN.md in this folder (run existing tests and the build to see the real state). Sections: Status (with evidence), Feedback (the 5 most important problems, ranked, honest), Extended plan (next stages and how to tell they are done), Waiting for the user's decision, Tonight's tasks. The last section holds exactly {0} tasks: most valuable first, each a SINGLE line starting with '- [ ] ', small enough for one session, with its acceptance criterion in the line. No tasks that need a user decision, an outside account or a release. Do not use '- [ ] ' anywhere else."
-    pTaskStep = "STEP 2: IMPLEMENT. Read DEVRIYE-PLAN.md and finish ONLY this task, all the way: {0}  First read the code involved and its callers, follow the project's own style; run the tests, type check and build, and look at a screenshot yourself if the interface changed. If the task turns out wrong or unnecessary, do not force it; write why. When done, append a short section to DEVRIYE-RAPOR.md (keep earlier ones): what changed, how it was verified, what could not be verified."
+    pPrompt = "PATROL MODE. The user is asleep: ask no questions, wait for no approval, work proactively. This folder is a patrol copy of the project; work only inside it and never write to the original project ({0}) or anything outside this folder. First work out where things were left off, what the user wants and what was planned (past conversations, git log, README, CLAUDE.md, TODO/plan notes); do not bring back directions the user rejected and do not invent data or content. Do not delete, move or rename files (blocked); list useless files and folder layout suggestions in the report under 'Suggested for removal', the user decides. Do NOT do anything outbound, irreversible or that spends money or credits (push, deploy, store upload, email, payment, posting, paid generation); prepare it and note it in the report. Reports of earlier patrols are in the dated folders under {1} ({2}\DEVRIYE-RAPOR.md; if not applied, {2}\calisma\DEVRIYE-RAPOR.md); read only. Open DEVRIYE-RAPOR.md in this folder within the first minutes and update it as you go (so nothing is lost if the step is cut off; not needed in the step that only writes the plan); while an install runs, do the work that needs no tests. Keep one line 'Look here first: ...' at the very top of the report (which file or page the user should open first); the morning summary shows that line. By the end the report covers: done, improved, waiting for the user's decision, next steps. List the general errors and gaps you hit while working (broken build, missing tool/access, unclear request, problems with the patrol itself) as bullets in DEVRIYE-SORUNLAR.md."
+    pPlanStep = "STEP 1: REVIEW AND PLAN. Do not change code or content in this step; only write DEVRIYE-PLAN.md in this folder (run existing tests and the build to see the real state). First read what the user said in recent conversations, their recorded decisions (your memory) and unfinished, uncommitted work; if work is half done, make finishing it the first task, and do not repeat what earlier patrols finished. Sections: Direction (what the user wants, rejected and forbade), Status (with evidence), Feedback (the 5 most important problems, ranked, honest), Extended plan (next stages and how to tell they are done), Waiting for the user's decision, Tonight's tasks. The last section holds exactly {0} tasks: most valuable first, each a SINGLE line starting with '- [ ] ', small enough for one session, with a concrete acceptance criterion in the line (which screen, file or command shows it). Choose work the user will notice in the morning, and mix it: content, UI/UX polish, bugs or speed, a new idea; do not force a kind that does not fit, and do not aim two tasks at the same part of the same file. No decoration, mass refactoring or needless abstraction. No tasks that need a user decision, an outside account or a release. Do not use '- [ ] ' anywhere else."
+    pTaskStep = "STEP 2: IMPLEMENT. Read DEVRIYE-PLAN.md and finish ONLY this task, all the way: {0}  First read the code involved and its callers, follow the project's own style; run the tests, type check and build, and if the interface changed compare 390 and 1440 px screenshots before and after yourself; 'it works' is not enough, fix what looks plain, empty or unbalanced. Every fact in content must rest on a source you opened and read. Before coding a new idea, add it to the project's plan document as a short proposal (what, for whom, smallest version, risk). Run at most one heavy process at a time and close the servers and browsers you opened. If the task turns out wrong or unnecessary, do not force it; write why. When done, append a short section to DEVRIYE-RAPOR.md (keep earlier ones): what changed, how it was verified (command and real result), what could not be verified, which file or page the user should open in the morning."
+    pMob = 'Patrol'; pMobPlan = 'plan'; pMobTask = 'task'; pMobCheck = 'check'; pMobAsk = 'Patrol step. Your instructions are in this file, read all of it and follow it: {0}'; pMobFail = '{0}: the session for the phone did not start within 90 seconds (most likely waiting for the folder trust question); the rest of this project ran hidden'
+    pDir = 'THE USER''S DIRECTION FOR THIS PROJECT (comes before other plans; its prohibitions are strict):'
+    pCut = 'Out of time ({0}), task left unfinished: {1}'; pCutCheck = "Tasks LEFT UNFINISHED because their time ran out: {0}  Review the changes they left behind separately: finish them if little is missing; if they do not work, return those parts to the unchanged version while keeping the other tasks' changes; if neither is possible, REJECT. In the check note, say which task was left unfinished and what state it is in."
     pNoTasks = 'the plan step wrote no task list (DEVRIYE-PLAN.md)'; pBusy = 'Skipped: an open session was working on this project'; pBehind = 'Skipped: the remote has commits this folder does not; update the project first (git pull)'; pConflict = 'Not applied, these files changed in the project during the patrol: {0} · working copy: {1}'
-    pVerify = "PATROL CHECK. This folder is a copy of the project {0} changed during the patrol; the unchanged version is in {1}. Compare them (file list, git diff, key files). Do not trust the worker's report; run the tests and build yourself. Look for data loss, deleted or corrupted important files, broken code/build, exposed secrets; fix small issues in this folder. Ask no questions; write nothing outside this folder. Finally append a short check note to the bottom of DEVRIYE-RAPOR.md and, on its own line, one of: VERDICT: OK  or  VERDICT: REJECT - <reason>"
+    pVerify = "PATROL CHECK. This folder is a copy of the project {0} changed during the patrol; the unchanged version is in {1}. Compare them (file list, git diff, key files). Do not trust the worker's report; run the tests and build yourself. Look for data loss, deleted or corrupted important files, broken code/build, exposed secrets, invented content or sources, a direction the user rejected coming back, unrelated changes; fix small issues in this folder. Ask no questions; write nothing outside this folder. Finally append a short check note to the bottom of DEVRIYE-RAPOR.md and, on its own line, one of: VERDICT: OK  or  VERDICT: REJECT - <reason>"
     trayShow = 'Show Claunchpad'; quit = 'Quit'; logoTip = 'Change logo (click or drop an image)'; dirty = 'uncommitted changes'
     viewer = 'Viewer'; viewTitle = 'Claunchpad Viewer'; mView = 'Open in viewer'; viewTip = 'Images, videos and PDFs your projects produce, in one place, newest first'
     ideas = 'Ideas'; ideasTip = 'Idea notes from your Instagram and X bookmarks'; ideasTitle = 'Idea Notebook'; ideasPrompt = 'Collect and process my bookmarks'
@@ -478,14 +499,16 @@ $prioKeys = 'f', 'h', 'm', 'l', 'x'
 function Get-Prio([string]$name) { $v = [string](Get-Pref "Prio:$name"); if ($v -in $prioKeys) { $v } else { 'm' } }
 function Get-Launch([string]$name) { @{ Mode = [string](Get-Pref "Mode:$name"); Args = [string](Get-Pref "Args:$name"); Env = [string](Get-Pref "Env:$name") } }
 # "Mobilden erişim" açıksa oturum Remote Control ile, proje adıyla açılır; projenin ek argümanlarında zaten varsa karışma
-function Get-MobileFlag([string]$name, [string]$extra) {
-    if ((Get-Pref Mobile) -eq '1' -and $extra -notmatch '(^|\s)--(remote-control|rc)(?=\s|=|$)') { "--remote-control '$($name -replace "'", "''")' " }
+# Mobile: 1 = bütün hesaplar, m = yalnız ana hesap (~\.claude), 0 = kapalı
+function Test-Mobile([int]$acc) { $v = Get-Pref Mobile; $v -eq '1' -or ($v -eq 'm' -and -not $acc) }
+function Get-MobileFlag([string]$name, [string]$extra, [int]$acc) {
+    if ((Test-Mobile $acc) -and $extra -notmatch '(^|\s)--(remote-control|rc)(?=\s|=|$)') { "--remote-control '$($name -replace "'", "''")' " }
 }
 function Get-ClaudeCmd([string]$name, [int]$acc, [int]$tab, [string]$flags) {
     $ln = Get-Launch $name
     $envs = foreach ($kv in $ln.Env -split '\r?\n') { if ($kv -match '^\s*([A-Za-z_]\w*)\s*=(.*)$') { "`$env:$($Matches[1])='$($Matches[2].Trim() -replace '"', '' -replace "'", "''")'; " } }
     # komut "-Command `"...`"" içinde gider: çift tırnak kırar
-    ("`$host.UI.RawUI.WindowTitle='$name'; $(Get-EnvPrefix $acc $tab)$(-join $envs)claude $flags $(Get-MobileFlag $name $ln.Args)--append-system-prompt-file '$((Get-CleanList) -replace "'", "''")' $($ln.Args -replace '"', "'")").TrimEnd()
+    ("`$host.UI.RawUI.WindowTitle='$name'; $(Get-EnvPrefix $acc $tab)$(-join $envs)claude $flags $(Get-MobileFlag $name $ln.Args $acc)--append-system-prompt-file '$((Get-CleanList) -replace "'", "''")' $($ln.Args -replace '"', "'")").TrimEnd()
 }
 # her terminaldeki Claude'un bildiği "iş bitince silinecekler" listesi (06.12: Remotion paketleri %TEMP%'te 69 GB birikti).
 # yoksa varsayılanla yazılır; kullanıcı ya da Claude ekledikçe panel üzerine yazmaz
@@ -707,7 +730,7 @@ function Rename-Project($it, [string]$new) {
     if (-not $new -or $new -ceq $it.Name) { return }
     if ($new -ne $it.Name -and (Get-Lnks | Where-Object { $_.BaseName -eq "Claude - $new" })) { throw ($L.already -f $new) }
     foreach ($s in '-logo.png', '-nologo') { $p = Join-Path $iconDir "$($it.Name)$s"; if (Test-Path -LiteralPath $p) { Move-Item -LiteralPath $p (Join-Path $iconDir "$new$s") -Force } }
-    foreach ($k in 'Mode', 'Args', 'Env', 'Color', 'Prio', 'Acc', 'Extra') { $v = Get-Pref "${k}:$($it.Name)"; if ($null -ne $v) { Set-Pref "${k}:$new" $v; Remove-Pref "${k}:$($it.Name)" } }
+    foreach ($k in 'Mode', 'Args', 'Env', 'Color', 'Prio', 'Acc', 'Extra', 'Test') { $v = Get-Pref "${k}:$($it.Name)"; if ($null -ne $v) { Set-Pref "${k}:$new" $v; Remove-Pref "${k}:$($it.Name)" } }
     foreach ($k in 'Pins', 'Order') { $v = Get-Pref $k; if ($v) { Set-Pref $k ((@($v -split "`n") | ForEach-Object { if ($_ -eq $it.Name) { $new } else { $_ } }) -join "`n") } }
     $tmp = "$($it.Lnk).old"; Move-Item -LiteralPath $it.Lnk $tmp   # büyük/küçük harf değişiminde aynı dosya
     try { Set-Shortcut $it.Dir $new $it.Tab } catch { Move-Item -LiteralPath $tmp $it.Lnk; throw }
@@ -735,6 +758,8 @@ function Get-LastUsed([string]$dir, [int]$acc) {
     $m = [DateTime]::MinValue; foreach ($x in [IO.Directory]::GetFiles($d, '*.jsonl')) { $t = [IO.File]::GetLastWriteTime($x); if ($t -gt $m) { $m = $t } }; $m
 }
 
+# "Test:<ad>" ayarı: projeye göre yolu yazılı sayfa, sunucu aranmadan dosya olarak hemen açılır
+function Get-TestPage([string]$name, [string]$dir) { $v = [string](Get-Pref "Test:$name"); if ($v) { $p = Join-Path $dir $v; if (Test-Path -LiteralPath $p -PathType Leaf) { $p } } }
 # Test: projenin klasöründen çalışan bir sürecin dinlediği localhost portu, yoksa en sığdaki index.html (3 kat alta kadar) / kökteki ilk .html
 function Get-TestTarget([string]$dir) {
     $pids = @(Get-CimInstance Win32_Process -Property ProcessId, CommandLine |
@@ -889,6 +914,46 @@ function Get-PlanTasks([string]$plan, [int]$max) { @([regex]::Matches($plan, '(?
 function Test-Verdict([string]$report) { $m = [regex]::Matches($report, '(?m)^\W*VERDICT:(.*)$'); $m.Count -gt 0 -and $m[$m.Count - 1].Groups[1].Value.Trim() -match '^OK\W*$' }
 function Test-PatrolOn { $id = Get-Pref PatrolPid; [bool]($id -and (Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object ProcessName -eq 'powershell')) }
 function Get-AccLabel([int]$a) { Split-Path (Get-AccDir $a) -Leaf }
+$noMobile = @{}
+function Get-AccCfg([int]$a) { if ($a -gt 0) { Join-Path (Get-AccDir $a) '.claude.json' } else { Join-Path $HOME '.claude.json' } }
+# kendi .git'i olan kopyada Claude "bu klasöre güveniyor musun" diye bekler. Kullanıcı aslına (herhangi bir hesapta) zaten güvendiyse kopyası da güvenilir işaretlenir; güvenmediyse dokunulmaz
+# dosya metin olarak düzenlenir: PS 5.1 ConvertFrom-Json, "C:/" ve "c:/" ile başlayan aynı yolda hata verir. Kilit, Claude'un kendi kullandığı <dosya>.lock klasörüdür
+function Set-CopyTrust([string]$dir, [string]$work, [string]$cfg, [string[]]$from) {
+    $entry = { param($d) "(?i)(?<=\n)    `"$([regex]::Escape(($d -replace '\\', '/').TrimEnd('/')))`": \{\n(?:      .*\n)*?      `"hasTrustDialogAccepted`": " }
+    $ok = foreach ($c in $from) { if ((Test-Path -LiteralPath $c) -and [IO.File]::ReadAllText($c) -match ((& $entry $dir) + 'true')) { $true; break } }
+    if (-not $ok -or -not (Test-Path -LiteralPath $cfg)) { return $false }
+    $lock = "$cfg.lock"; $mine = $false; $tmp = "$cfg.claunchpad.tmp"
+    try {
+        for ($i = 0; -not $mine -and $i -lt 50; $i++) { try { $null = New-Item -ItemType Directory $lock -ErrorAction Stop; $mine = $true } catch { Start-Sleep -Milliseconds 100 } }
+        if (-not $mine) { return $false }
+        $t = [IO.File]::ReadAllText($cfg); $e = & $entry $work
+        if ($t -match ($e + 'true')) { return $true }
+        if ($t -match ($e + 'false')) { $n = [regex]::Replace($t, "($e)false", '${1}true') }
+        else {
+            $head = "`n  `"projects`": {`n"; $i = $t.IndexOf($head); if ($i -lt 0) { return $false }
+            $n = $t.Insert($i + $head.Length, "    `"$($work -replace '\\', '/')`": {`n      `"hasTrustDialogAccepted`": true`n    }$(if ($t[$i + $head.Length] -ne ' ' -or $t.Substring($i + $head.Length, 3) -eq '  }') { '' } else { ',' })`n")
+        }
+        [IO.File]::WriteAllText($tmp, $n, (New-Object Text.UTF8Encoding $false))
+        [IO.File]::Replace($tmp, $cfg, "$cfg.claunchpad.bak"); $true
+    } catch { $false } finally { if ($mine) { Remove-Item -LiteralPath $lock -ErrorAction SilentlyContinue }; if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp } }
+}
+function Get-StepLabel([string]$log) { switch -Regex (Split-Path $log -Leaf) { '-1-(\d+)\.txt$' { return "$($L.pMobTask) $($Matches[1])" }; '-2\.txt$' { return $L.pMobCheck }; default { return $L.pMobPlan } } }
+# oturum kendiliğinden kapanmaz: bitişi durum dosyasından okunur. Bittikten sonraki 1 dk içinde telefondan yazılırsa oturum sürer
+function Wait-PatrolSession($pr, [string]$state, [string]$log, [int]$minutes, [int]$start = 90, [int]$quiet = 60, [int]$bg = 1200) {
+    $t0 = Get-Date; $end = $t0.AddMinutes($minutes)
+    while ($true) {
+        $gone = $pr.WaitForExit(2000); $s = [string](Get-Content -LiteralPath $state -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
+        $k, $m = $s -split "`n", 2; $age = ((Get-Date) - (Get-Item -LiteralPath $state).LastWriteTime).TotalSeconds
+        if (Get-Pref PatrolStop) { return $L.pStopped }
+        if (-not $k) { if (-not $seen -and ($gone -or ((Get-Date) - $t0).TotalSeconds -gt $start)) { return 'nostart' }; if (-not $gone) { continue } }   # kanca o an yazıyorsa dosya bir an okunamayabilir
+        $seen = $true
+        if ($k -eq 'fail' -and ($gone -or $age -gt $quiet -or $m -match $limitRx)) { return "$m".Trim() + ' (fail)' }
+        # bg: arka plandaki iş bitince Claude uyanır; açık unutulmuş sunucu ise en çok $bg sn beklenir
+        if (($k -eq 'done' -and ($gone -or $age -gt $quiet)) -or ($k -eq 'bg' -and ($gone -or $age -gt $bg))) { [IO.File]::WriteAllText($log, "$m"); return }
+        if ($gone) { return "exit $($pr.ExitCode)" }
+        if ((Get-Date) -gt $end) { return "timeout ($minutes min)" }
+    }
+}
 function Invoke-PatrolClaude([string]$dir, [string]$prompt, [int]$acc, [string]$name, [string]$log, [int]$minutes, [string]$model) {
     $in = "$log.prompt.txt"; [IO.File]::WriteAllText($in, $prompt, (New-Object Text.UTF8Encoding $false))
     $old = $env:CLAUDE_CONFIG_DIR; $env:CLAUDE_CONFIG_DIR = $(if ($acc) { Get-AccDir $acc } else { $null })
@@ -904,7 +969,19 @@ function Invoke-PatrolClaude([string]$dir, [string]$prompt, [int]$acc, [string]$
         # gözetimsiz: izin sorusu yok. Çalışma klasörü kopya olduğu için orijinal yalnızca kontrol onaylarsa değişir
         # Start-Process .ps1 çalıştıramaz (npm kurulumu claude.ps1 verebilir): PATH'teki claude.exe/.cmd kullanılır
         $exe = $(if ($claudeExe -like '*.ps1') { (Get-Command claude -All -CommandType Application -ErrorAction SilentlyContinue | Where-Object Extension -in '.exe', '.cmd' | Sort-Object { $_.Extension -ne '.exe' } | Select-Object -First 1).Source } else { $claudeExe })
-        $pr = Start-Process $exe -ErrorAction Stop -ArgumentList "-p --dangerously-skip-permissions --settings `"$guardSet`" $(if ($model -and $ln.Args -notmatch '--model') { "--model $model " })--strict-mcp-config --no-chrome $($ln.Args)" -WorkingDirectory $dir -WindowStyle Hidden -PassThru `
+        $opt = "--settings `"$guardSet`" $(if ($model -and $ln.Args -notmatch '--model') { "--model $model " })--strict-mcp-config --no-chrome"
+        # telefondan izleme: adım, Remote Control'lü gerçek oturum olarak açılır. İzin kipi auto: izinleri atlama kipi burada onay penceresi açar. Oturum başlayamazsa (ör. klasör güveni soruluyorsa) aynı adım gizli -p ile yapılır
+        if ((Test-Mobile $acc) -and -not $noMobile["$acc>$dir"]) {
+            $env:CLAUNCHPAD_STEP = "$log.durum"; [IO.File]::WriteAllText($env:CLAUNCHPAD_STEP, '')
+            $title = ("$($L.pMob) · $name · $(Get-StepLabel $log)" -replace '["`]', '')
+            $pr = Start-Process $exe -ErrorAction Stop -ArgumentList "`"$($L.pMobAsk -f ($in -replace '\\', '/'))`" --remote-control `"$title`" --disallowedTools AskUserQuestion,EnterPlanMode --permission-mode auto $opt $($ln.Args)" -WorkingDirectory $dir -WindowStyle Minimized -PassThru
+            $null = $pr.Handle; $err = Wait-PatrolSession $pr $env:CLAUNCHPAD_STEP $log $minutes
+            & taskkill.exe /T /F /PID $pr.Id *> $null
+            if ($err -ne 'nostart') { return $err }
+            $script:noMobile["$acc>$dir"] = $true; Add-Issue $name ($L.pMobFail -f (Get-AccLabel $acc))
+        }
+        Remove-Item env:CLAUNCHPAD_STEP -ErrorAction SilentlyContinue
+        $pr = Start-Process $exe -ErrorAction Stop -ArgumentList "-p --dangerously-skip-permissions $opt $($ln.Args)" -WorkingDirectory $dir -WindowStyle Hidden -PassThru `
             -RedirectStandardInput $in -RedirectStandardOutput $log -RedirectStandardError "$log.err.txt"
         $null = $pr.Handle   # tutulmazsa ExitCode boş döner
         $end = (Get-Date).AddMinutes($minutes)
@@ -913,9 +990,9 @@ function Invoke-PatrolClaude([string]$dir, [string]$prompt, [int]$acc, [string]$
             if ($why) { & taskkill.exe /T /F /PID $pr.Id *> $null; return $why }
         }
         if ($pr.ExitCode) { return "exit $($pr.ExitCode): $((Get-Content -LiteralPath "$log.err.txt", $log -Tail 3 -Encoding UTF8 -ErrorAction SilentlyContinue) -join ' ')" }
-    } finally { $env:CLAUDE_CONFIG_DIR = $old; $env:TEMP, $env:TMP, $env:TMPDIR, $env:PLAYWRIGHT_BROWSERS_PATH = $oldTmp; Remove-Item env:CLAUNCHPAD_GUARD_ROOT -ErrorAction SilentlyContinue; foreach ($n in $set) { Remove-Item "env:$n" -ErrorAction SilentlyContinue } }
+    } finally { $env:CLAUDE_CONFIG_DIR = $old; $env:TEMP, $env:TMP, $env:TMPDIR, $env:PLAYWRIGHT_BROWSERS_PATH = $oldTmp; Remove-Item env:CLAUNCHPAD_GUARD_ROOT, env:CLAUNCHPAD_STEP -ErrorAction SilentlyContinue; foreach ($n in $set) { Remove-Item "env:$n" -ErrorAction SilentlyContinue } }
 }
-# limit dolunca o hesabı bu devriye boyunca bırakıp sıradaki hesapla aynı adımı tekrarlar.
+# limit dolunca aynı adımı sıradaki hesapla tekrarlar; limiti yenilenen hesaba sonraki adımda döner.
 # yalnızca çalışma kopyasının geçmişi diğer hesaba kopyalanır: projenin kısayolu, hesabı ve geçmişi değişmez
 # hesap sırası: PatrolAccs (ör. "1,0" = önce claude-2, sonra claude-1); yoksa ek hesaplar önce, ana hesap (~\.claude) en son
 function Get-PatrolAccs { $v = [string](Get-Pref PatrolAccs); if ($v) { $v -split ',' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ } } else { @(Get-Accs | Where-Object { $_ }) + 0 } }
@@ -929,45 +1006,60 @@ $patrolStep  = 90   # dakika: tek adımın üst sınırı
 function Invoke-PatrolStep($it, [string]$work, [string]$prompt, [string]$log, [int]$minutes, [string]$model) {
     for ($wait = 0; ; $wait++) {
         foreach ($a in @(Get-PatrolAccs)) {
-            if ($spent[$a]) { continue }
+            if ($spent[$a] -gt (Get-Date)) { continue }   # limiti yenilenen hesap yeniden sırasını alır
             Copy-ClaudeHistory $it.Dir $work (Get-AccDir $it.Acc) (Get-AccDir $a)
+            if (Test-Mobile $a) { $null = Set-CopyTrust $it.Dir $work (Get-AccCfg $a) @(Get-Accs | ForEach-Object { Get-AccCfg $_ }) }
             $script:usedAcc = $a; $err = Invoke-PatrolClaude $work $prompt $a $it.Name $log $minutes $model
             if ([string]$err -notmatch $limitRx) {
                 $k = "$($it.Acc)>$a"   # aynı hesap geçişi gece boyunca bir kez yazılır
                 if ($a -ne $it.Acc -and -not $accNoted[$k]) { $accNoted[$k] = $true; Add-Issue $it.Name ($L.pAccSw -f (Get-AccLabel $it.Acc), (Get-AccLabel $a)) }
                 return $err
             }
-            $spent[$a] = [string]$err; Add-Issue $it.Name "$(Get-AccLabel $a): $err"
+            $r = Get-ResetTime @([string]$err); $spent[$a] = $(if ($r) { $r } else { (Get-Date).AddMinutes(60) }).AddMinutes(2); Add-Issue $it.Name "$(Get-AccLabel $a): $err"
         }
-        $until = Get-ResetTime @($spent.Values); if (-not $until) { $until = (Get-Date).AddMinutes(60) }
-        $until = $until.AddMinutes(2)
+        $until = @(Get-PatrolAccs | ForEach-Object { $spent[$_] } | Sort-Object)[0]
         if ($wait -ge 3 -or $until -gt (Get-Date).AddHours(12)) { $script:allSpent = $true; return $L.pAllSpent }
         $msg = $L.pWait -f $until.ToString('HH:mm'); $prev = Get-Pref PatrolNow
         Add-Issue $it.Name $msg; Write-Host "  $msg" -ForegroundColor Yellow; Set-Pref PatrolNow $msg
         while ((Get-Date) -lt $until) { if (Get-Pref PatrolStop) { return $L.pStopped }; Start-Sleep -Seconds 20 }
-        Set-Pref PatrolNow $prev; $script:spent = @{}
+        Set-Pref PatrolNow $prev
     }
 }
 # önce plan, sonra plandaki işler tek tek; her iş ayrı ve kısa bir oturum. Süre dolunca başlanmamış işler planda kalır, bitenler kontrole gider
+# süresi dolan iş ötekileri düşürmez ($cutTasks ile kontrole bildirilir); hiçbiri bitmediyse sonuç hatadır
 function Invoke-PatrolWork($it, [string]$work, [string]$prompt, [string]$log, [string]$prio, [string]$model) {
-    $n = $patrolTasks[$prio]; $end = (Get-Date).AddMinutes($patrolTime[$prio])
+    $script:cutTasks = @(); $script:taskInfo = ''; $n = $patrolTasks[$prio]; $end = (Get-Date).AddMinutes($patrolTime[$prio])
     if (-not $n) { return Invoke-PatrolStep $it $work $prompt "$log-1.txt" $patrolTime[$prio] $model }
     $now = [string](Get-Pref PatrolNow)
     $err = Invoke-PatrolStep $it $work "$prompt`n`n$($L.pPlanStep -f $n)" "$log-1.txt" $patrolStep $model; if ($err) { return $err }
     $tasks = Get-PlanTasks ([string](Get-Content -LiteralPath (Join-Path $work 'DEVRIYE-PLAN.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)) $n
     if (-not $tasks) { return $L.pNoTasks }
-    $k = 0
+    $k = $done = 0; $script:taskInfo = "0/$(@($tasks).Count)"
     foreach ($t in $tasks) { $k++
         if ($k -gt 1 -and (Get-Date) -ge $end) { break }
         Set-Pref PatrolNow "$k/$(@($tasks).Count) $now"
-        $err = Invoke-PatrolStep $it $work "$prompt`n`n$($L.pTaskStep.Replace('{0}', $t))" "$log-1-$k.txt" $patrolStep $model; if ($err) { return $err } }
+        $err = Invoke-PatrolStep $it $work "$prompt`n`n$($L.pTaskStep.Replace('{0}', $t))" "$log-1-$k.txt" $patrolStep $model
+        if (-not $err) { $done++; $script:taskInfo = "$done/$(@($tasks).Count)" } elseif ($err -match '^timeout \(') { $script:cutTasks += $t; Add-Issue $it.Name ($L.pCut -f $err, $t) } else { return $err } }
+    if (-not $done) { return $err }
     Set-Pref PatrolNow $now
 }
 # son 20 dk'da konuşması ilerleyen bir Claude oturumu var mı (28.12: açık oturumla aynı dosyalarda çalışıldı, iş çakıştı)
+# dosya saati yetmez: boşta duran oturum da kendi kaydına yazıyor (30.12: iki oyun bu yüzden atlandı). Son gerçek mesajın saatine bakılır;
+# son mesaj bir araç çağrısıysa araç hâlâ çalışıyordur. Hiç mesaj bulunamazsa emin olunamaz, meşgul sayılır
+function Test-SessionBusy([string]$file, [datetime]$t) {
+    $s = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite,Delete')
+    try { $null = $s.Seek([Math]::Max(0, $s.Length - 8MB), 'Begin'); $lines = (New-Object IO.StreamReader $s).ReadToEnd() -split "`n" } finally { $s.Dispose() }
+    for ($i = $lines.Count - 1; $i -ge 0; $i--) { $l = $lines[$i]
+        if ($l -cnotmatch '"type":"(user|assistant)"' -or $l -cmatch '"(isCompactSummary|isMeta)":true') { continue }
+        $m = [regex]::Matches($l, '"timestamp":"([^"]+Z)"'); if (-not $m.Count) { continue }
+        return $l -cmatch '"stop_reason":"tool_use"' -or [datetime]::Parse($m[$m.Count - 1].Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture) -gt $t
+    }
+    $true
+}
 function Test-ProjectBusy([string]$dir, [string]$root = $HOME) {
     $t = (Get-Date).AddMinutes(-20); $enc = Encode-ClaudePath $dir
     foreach ($h in Get-ChildItem -LiteralPath $root -Directory -Force -Filter '.claude*') { $q = Join-Path $h.FullName "projects\$enc"
-        if ((Test-Path -LiteralPath $q) -and (Get-ChildItem -LiteralPath $q -Recurse -Filter *.jsonl | Where-Object LastWriteTime -gt $t | Select-Object -First 1)) { return $true } }
+        if ((Test-Path -LiteralPath $q) -and (Get-ChildItem -LiteralPath $q -Recurse -Filter *.jsonl | Where-Object { $_.LastWriteTime -gt $t -and (Test-SessionBusy $_.FullName $t) } | Select-Object -First 1)) { return $true } }
     $false
 }
 # uzaktaki dalın ucu yerelde yoksa klasör eskidir. Depo değilse, uzak yoksa ya da ulaşılamıyorsa engel sayılmaz; yalnızca okur
@@ -1011,16 +1103,45 @@ function Remove-OldPatrols([string]$safe, [string]$run, [string]$root = $patrolR
 function Add-Issue([string]$name, [string]$text) {
     [IO.File]::AppendAllText((Join-Path $patrolRoot 'SORUNLAR.md'), "`r`n## $(Get-Date -Format 'yyyy-MM-dd HH:mm') · $name`r`n$($text.Trim())`r`n", (New-Object Text.UTF8Encoding $false))
 }
+# meşgul projeyi sıraya geri koyar: $q'dan sonraki ilk orta/düşük öncelikli projenin (ya da panelin kendisinin) önüne, $end ise en sona
+function Add-Late($items, [int]$q, $it, [bool]$end) {
+    $p = $q + 1; while ($p -lt $items.Count -and ($end -or (-not $items[$p].Self -and (Get-Prio $items[$p].Name) -in 'f', 'h'))) { $p++ }
+    $l = [Collections.ArrayList]@($items); $l.Insert($p, $it); $l
+}
+# durum metninden $L.pSumStates sırası: 0 hata, 1 bekliyor, 2 atlandı, 3 işlendi
+function Get-BriefState([string]$status) {
+    $is = { param($k) $status.StartsWith(($L[$k] -split '\{0\}')[0], [StringComparison]::Ordinal) }
+    if (& $is pFail) { 0 } elseif ((& $is pHeld) -or (& $is pConflict)) { 1 } elseif (& $is pDone) { 3 } else { 2 }
+}
+# rapordaki ilk "sabah şuna bak" satırı (başlık olarak yazıldıysa altındaki satır); bağlantılar düz metne iner, briefing'den açılmazlar
+function Get-LookLine([string]$report) {
+    $m = [regex]::Match($report, '(?im)^[ \t#>*_-]*(?:Sabah (?:önce )?[şb]una bak|Look here first)\b(?>:?\**:?[ \t]*)(?:\r?\n\s*)?(?!#)(\S.*?)\s*$')
+    $m.Groups[1].Value -replace '\[([^\]]+)\]\([^)]*\)', '$1'
+}
+# briefing'in başı: tablo (işlenmeyenler üstte) ve proje başına tek satır: işlenmeyenin nedeni, sonra raporun "bak" satırı.
+# sütunlar düz metin açılınca da hizalı. "## ad" kullanılmaz: Get-PrevPatrols durumu ondan okur
+function Format-BriefTop($rows) {
+    $names = $L.pSumStates -split '\|'; $lines = @(, ($L.pSumCols -split '\|')); $notes = ''
+    foreach ($s in 0..3) { foreach ($r in $rows | Where-Object { (Get-BriefState $_.Status) -eq $s }) {
+        $lines += , @([string[]]($r.Name, $names[$s], $r.Tasks, $r.Time, $r.Who) | ForEach-Object { if ($_) { $_ } else { '–' } })
+        $n = @($(if ($s -lt 3) { $r.Status }), $r.Look | Where-Object { $_ }) -join ' · '; if ($n) { $notes += "- **$($r.Name):** $($n -replace '\s+', ' ')`r`n" } } }
+    $w = 0..4 | ForEach-Object { $c = $_; ($lines | ForEach-Object { $_[$c].Length } | Measure-Object -Maximum).Maximum }
+    $out = $lines | ForEach-Object { $row = $_; '| ' + ((0..4 | ForEach-Object { $row[$_].PadRight($w[$_]) }) -join ' | ') + ' |' }
+    $sep = '|' + (($w | ForEach-Object { '-' * ($_ + 2) }) -join '|') + '|'
+    (@("`r`n$($out[0])", $sep) + @($out | Select-Object -Skip 1) -join "`r`n") + "`r`n" + $(if ($notes) { "`r`n$notes" })
+}
 function Start-Patrol {
     if (Test-PatrolOn) { Write-Host 'already running'; return }
     $run = Join-Path $patrolRoot (Get-Date -Format 'yyyy-MM-dd_HHmm'); $null = New-Item -ItemType Directory -Force $run
     $brief = Join-Path $run 'SABAH-BRIEFING.md'; $utf8 = New-Object Text.UTF8Encoding $false
-    [IO.File]::WriteAllText($brief, "# $($L.pBrief)  ·  $(Get-Date -Format 'yyyy-MM-dd HH:mm')`r`n", $utf8)
+    $head = "# $($L.pBrief)  ·  $(Get-Date -Format 'yyyy-MM-dd HH:mm')`r`n"; $rows = @(); $body = ''
+    [IO.File]::WriteAllText($brief, $head, $utf8)
     # izin atlansa da kancalar çalışır: silme ve klasör dışına yazma her araç çağrısında engellenir
     $script:guardSet = Join-Path $run 'guard.json'
     $hook = 'powershell -NoProfile -ExecutionPolicy Bypass -File "{0}" -Guard' -f ((Join-Path $PSScriptRoot 'panel.ps1') -replace '\\', '/')
-    [IO.File]::WriteAllText($guardSet, (@{ hooks = @{ PreToolUse = @(@{ matcher = 'Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit'; hooks = @(@{ type = 'command'; command = $hook }) }) } } | ConvertTo-Json -Depth 6), $utf8)
-    Set-Pref PatrolPid $PID; Remove-Pref PatrolStop; $script:spent = @{}; $script:accNoted = @{}; $script:allSpent = $false
+    $step = @(@{ hooks = @(@{ type = 'command'; command = ($hook -replace '-Guard$', '-StepHook') }) })
+    [IO.File]::WriteAllText($guardSet, (@{ hooks = @{ PreToolUse = @(@{ matcher = 'Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit'; hooks = @(@{ type = 'command'; command = $hook }) }); UserPromptSubmit = $step; Stop = $step; StopFailure = $step } } | ConvertTo-Json -Depth 6), $utf8)
+    Set-Pref PatrolPid $PID; Remove-Pref PatrolStop; $script:spent = @{}; $script:noMobile = @{}; $script:accNoted = @{}; $script:allSpent = $false
     # sıra: önce yüksek öncelik; aynı öncelikte en uzun süredir bakılmayan (limit dolunca hep aynı projeler atlanmasın), eşitse PatrolFirst listesindekiler (satır başına proje adı) listedeki sırayla
     $first = [Collections.Generic.List[string]]@([string](Get-Pref PatrolFirst) -split '\r?\n' | Where-Object { $_ })
     # Claunchpad'in kendisi en sona: o gecenin sorun listesini görüp V3 için kendini geliştirsin
@@ -1037,11 +1158,12 @@ function Start-Patrol {
         for ($q = 0; $q -lt $items.Count; $q++) { $it = $items[$q]
             $i++; if ((Get-Pref PatrolStop) -or $allSpent) { break }
             $busy = -not $it.Self -and (Test-ProjectBusy $it.Dir)
-            if ($busy -and -not $late[$it.Name]) { $late[$it.Name] = $true; $items += $it; continue }   # sona kalsın, o zamana durulmuş olabilir
+            if ($busy -and [int]$late[$it.Name] -lt 2) { $late[$it.Name]++   # ilkinde kalan yüksek önceliklilerin ardına, ikincide en sona kalsın: o zamana durulmuş olabilir
+                $items = @(Add-Late $items $q $it ($late[$it.Name] -eq 2)); continue }
             Set-Pref PatrolNow "$($it.Name) ($i/$($items.Count))"
             $safe = $it.Name -replace '[\\/:*?"<>|]', ''; $bak = Join-Path $run "$safe\onceki"; $work = Join-Path $run "$safe\calisma"; $log = Join-Path $run "$safe\claude"
             Write-Host "[$(Get-Date -Format HH:mm)] $($it.Name)" -ForegroundColor Cyan
-            $report = $issues = $who = ''
+            $report = $issues = $who = $script:taskInfo = ''; $t0 = Get-Date
             $status = try {
                 if (-not (Get-ChildItem -LiteralPath $it.Dir -Force | Where-Object Name -ne '.git' | Select-Object -First 1)) { $L.pEmpty } elseif ($busy) { $L.pBusy } elseif (-not $it.Self -and (Test-ProjectBehind $it.Dir)) { $L.pBehind } else {
                 Remove-OldPatrols $safe $run   # yer kontrolünden önce: eski kopyaların yeri yeni yedeğe kalsın
@@ -1062,10 +1184,13 @@ function Start-Patrol {
                     $(if ($prev) { $L.pPrev -f ($prev -join '; ') } else { $L.pNoPrev }) +
                     $(if ($extras) { ' ' + ($L.pExtra -f $extraDir, (($extras | ForEach-Object { "$($_.Sub) = $($_.Src)" }) -join '; ')) }) +
                     $(if ($it.Self) { ' ' + ($L.pSelf -f (Join-Path $patrolRoot 'SORUNLAR.md')) })
+                # kullanıcının bu proje için kalıcı yön notu: <devriye>\yon\<proje>.md
+                $yon = [string](Get-Content -LiteralPath (Join-Path $patrolRoot "yon\$safe.md") -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
+                $yon = $(if ($yon -match '\S') { "`n`n$($L.pDir)`n$($yon.Trim())" }); $prompt += $yon
                 $model = $(if ($it.Self) { 'opus' } else { $patrolModel[$pr] })
                 $script:usedAcc = -1; $err = Invoke-PatrolWork $it $work $prompt $log $pr $model
                 $who = $model + $(if ($usedAcc -ge 0) { " · $(Get-AccLabel $usedAcc)" })
-                if (-not $err) { $err = Invoke-PatrolStep $it $work ($L.pVerify -f $it.Dir, $bak) "$log-2.txt" 60 'sonnet' }
+                if (-not $err) { $err = Invoke-PatrolStep $it $work (($L.pVerify -f $it.Dir, $bak) + $(if ($cutTasks) { "`n`n$($L.pCutCheck -f ($cutTasks -join ' | '))" }) + $yon) "$log-2.txt" 60 'sonnet' }
                 $report = [string](Get-Content -LiteralPath (Join-Path $work 'DEVRIYE-RAPOR.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
                 $issues = [string](Get-Content -LiteralPath (Join-Path $work 'DEVRIYE-SORUNLAR.md') -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
                 if ($err) { $L.pFail -f "$err · $($L.pNotApplied -f $work)" }
@@ -1091,9 +1216,16 @@ function Start-Patrol {
             Write-Host "  $status  ($who)"
             if ($issues -match '\S') { Add-Issue $it.Name $issues }
             if ($status -like "$($L.pFail -f '')*") { Add-Issue $it.Name $status }
-            [IO.File]::AppendAllText($brief, "`r`n---`r`n## $($it.Name)`r`n**$status**  ·  $who`r`n`r`n$report`r`n" + $(if ($issues -match '\S') { "`r`n### $($L.pIssues)`r`n$issues`r`n" }), $utf8)
+            $mins = [math]::Round(((Get-Date) - $t0).TotalMinutes)
+            $rows += [pscustomobject]@{ Name = $it.Name; Status = $status; Tasks = $taskInfo; Time = $(if ($who) { $L.pMin -f $mins }); Who = $who; Look = (Get-LookLine $report) }
+            $body += "`r`n---`r`n## $($it.Name)`r`n**$status**  ·  $who`r`n`r`n$report`r`n" + $(if ($issues -match '\S') { "`r`n### $($L.pIssues)`r`n$issues`r`n" })
+            [IO.File]::WriteAllText($brief, $head + (Format-BriefTop $rows) + $body, $utf8)
         }
-        if ($i -lt $items.Count -or (Get-Pref PatrolStop)) { [IO.File]::AppendAllText($brief, "`r`n---`r`n**$(if ($allSpent) { $L.pAllSpent } else { $L.pStopped })**`r`n", $utf8) }
+        # sırası gelmeyenler de tabloda "atlandı" görünür, nedeni tablonun üstünde
+        $rest = @($items | Select-Object -Skip $q)
+        if ($rest -or (Get-Pref PatrolStop)) {
+            $rows += @($rest | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Status = ''; Tasks = ''; Time = ''; Who = ''; Look = '' } })
+            [IO.File]::WriteAllText($brief, "$head`r`n**$(if ($allSpent) { $L.pAllSpent } else { $L.pStopped })**`r`n" + (Format-BriefTop $rows) + $body, $utf8) }
     } finally { $userStop = [bool](Get-Pref PatrolStop); $null = [N]::SetThreadExecutionState(2147483648); Remove-Pref PatrolPid; Remove-Pref PatrolNow; Remove-Pref PatrolStop }
     Start-Process $brief
     # kendi bitince bilgisayar uyusun; panelden durdurulduysa kullanıcı başındadır, uyutma
@@ -2321,6 +2453,7 @@ function Open-Many($items) {
     foreach ($it in $items) { $launched[$it.Lnk] = Get-Date; $it.Last = Get-Date }; $list.Invalidate()
 }
 function Open-Test($it) {
+    $p = Get-TestPage $it.Name $it.Dir; if ($p) { Start-Process $p; return }
     $f.UseWaitCursor = $true; $t = Get-TestTarget $it.Dir; if ($t -and $t -notlike 'http*') { $t = Start-StaticServer $t }; $f.UseWaitCursor = $false
     if ($t) { Start-Process $t } else { [void][Windows.Forms.MessageBox]::Show($f, $L.noTest, $L.test, 'OK', 'Information') }
 }
@@ -2477,7 +2610,7 @@ Add-Section $L.secBeh
 Add-Row $L.openMode { param($y) New-Choice $pSet $cx $y $cw @(@('', $L.newConv), @('--continue', $L.contConv)) $openFlags { param($v) Set-Pref OpenMode $v; $script:openFlags = $v } }
 Add-Row $L.sortLbl { param($y) $n = $L.sortNames -split '\|'; New-Choice $pSet $cx $y $cw @(@('manual', $n[0]), @('recent', $n[1]), @('name', $n[2])) $sortMode { param($v) Set-Sort $v } }
 $onOff = @(@('1', $L.on), @('0', $L.off))
-Add-Row $L.mobile { param($y) New-Choice $pSet $cx $y $cw $onOff $(if ((Get-Pref Mobile) -eq '1') { '1' } else { '0' }) { param($v) Set-Pref Mobile $v; Update-LnkArgs } } 38
+Add-Row $L.mobile { param($y) New-Choice $pSet $cx $y $cw @(@('1', $L.mobileAll), @('m', $L.mobileMain), @('0', $L.off)) $(if ((Get-Pref Mobile) -in '1', 'm') { Get-Pref Mobile } else { '0' }) { param($v) Set-Pref Mobile $v; Update-LnkArgs } } 38
 $pSet.Controls.Add((New-Text $L.mobileDesc $cx $sy $fSub $pal.muted)); $sy += 30
 Add-Row $L.hotkey { param($y) New-Choice $pSet $cx $y $cw $onOff $(if ($hotkeyOn) { '1' } else { '0' }) { param($v) Set-Pref Hotkey $v; $script:hotkeyOn = $v -eq '1'; Update-Hotkey } }
 Add-Row $L.trayLbl { param($y) New-Choice $pSet $cx $y $cw $onOff $(if ($trayOn) { '1' } else { '0' }) { param($v) Set-Pref Tray $v; $script:trayOn = $v -eq '1'; $trayIcon.Visible = $trayOn } }
@@ -2490,8 +2623,8 @@ Add-Section $L.secGen
 Add-Row $L.language { param($y) New-Choice $pSet $cx $y $cw @(@('tr', 'Türkçe'), @('en', 'English')) $lang { param($v) if ($v -ne $lang) { Set-Pref Lang $v; & $restart } } }   # dil: yeniden başlat, tek tek güncellemekten basit
 Add-Row $L.root { param($y) $script:pathBox = New-Input $pSet $cx $y ($cw - 104) 32; $pathBox.Text = $projRoot; $pathBox.ReadOnly = $true
     $b = New-Btn $L.change ($cx + $cw - 96) $y 96 32; $pSet.Controls.Add($b)
-    $b.Add_Click({ $p = Pick-Folder $L.root $projRoot; if ($p) { Set-Pref ProjRoot $p; $script:projRoot = $p; $pathBox.Text = $p } }) } 30
-$pSet.Controls.Add((New-Text $L.projDesc $cx $sy $fSub $pal.muted)); $sy += 34
+    $b.Add_Click({ $p = Pick-Folder $L.root $projRoot; if ($p) { Set-Pref ProjRoot $p; $script:projRoot = $p; $pathBox.Text = $p } }) } 38
+$pSet.Controls.Add((New-Text $L.projDesc $cx $sy $fSub $pal.muted)); $sy += 30
 Add-Row $L.showIntro { param($y) $b = New-Btn $L.show $cx $y 120 32; $b.Add_Click({ Show-Screen $pIntro }); $pSet.Controls.Add($b) }
 $sy += 22
 Add-Section $L.secKeys

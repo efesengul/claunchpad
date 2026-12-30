@@ -53,6 +53,10 @@ try {
     $e = 0; try { Set-Shortcut "$t\yok" 'z' 0 } catch { $e++ }
     Check 'Lnk: olmayan klasör reddedildi' ($e -eq 1)
 
+    Set-Content "$t\p\oyun.html" 'x'; Set-Pref 'Test:oyun' 'oyun.html'
+    Check 'Test: sabit sayfa bulunur' ((Get-TestPage 'oyun' "$t\p") -eq "$t\p\oyun.html")
+    Set-Pref 'Test:oyun' 'yok.html'; Check 'Test: sayfa yoksa eski yola düşer' (-not (Get-TestPage 'oyun' "$t\p")); Remove-Pref 'Test:oyun'
+
     # ---- mobilden erişim
     Check 'Mobile: varsayılan kapalı' ((Get-ClaudeCmd 'b' 0 0 '') -notmatch 'remote-control')
     Set-Pref Mobile 1; Update-LnkArgs
@@ -60,6 +64,7 @@ try {
     $lk = (Get-Items | Where-Object Name -eq 'Ağaç ı')
     Check 'Mobile: kısayol yenilendi, klasör aynı' ((Get-Link $lk.Lnk).Arguments.Contains("--remote-control 'Ağaç ı'") -and $lk.Dir -eq "$t\p\Ağaç")
     Set-Pref 'Args:b' '--rc baska'; Check 'Mobile: ek argümanda varsa ikinci kez eklenmez' ((Get-ClaudeCmd 'b' 0 0 '') -notmatch '--remote-control'); Remove-Pref 'Args:b'
+    Set-Pref Mobile m; Check 'Mobile: yalnız ana hesap' ((Get-ClaudeCmd 'b' 0 0 '') -match '--remote-control' -and (Get-ClaudeCmd 'b' 1 0 '') -notmatch '--remote-control' -and -not (Test-Mobile 1))
     Set-Pref Mobile 0; Update-LnkArgs
     Check 'Mobile: kapatınca kısayoldan kalkar' (-not (Get-Link $lk.Lnk).Arguments.Contains('remote-control'))
 

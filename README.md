@@ -81,7 +81,7 @@ If you move the folder later, run `install.cmd` again.
 ### Projects
 - **Add folder**, drag a folder onto the window, or **New project** (creates a folder in your projects directory and opens Claude in it).
 - **Claude ▶** or double-click: open Claude. **Enter** opens the selected project, **Shift+Enter** continues the last conversation.
-- **Test** opens the project's running localhost server, or its `index.html`.
+- **Test** opens the project's running localhost server, or its `index.html`. To open one fixed page at once, set the registry value `Test:<project>` to its path inside the project.
 - Click the colored dot on a row to set its patrol priority.
 
 <p align="center"><img src="docs/menu-en.png" width="600" alt="Right-click menu"></p>
@@ -100,7 +100,7 @@ If you move the folder later, run `install.cmd` again.
 ### Settings
 **⚙ Settings** (bottom left): theme, accent color, density, text size, language, what double-click does, mobile access, sort order, whether to show the Claude account and git branch, Ctrl+Alt+Space hotkey, tray, start with Windows, projects folder. They are stored as small values in the registry under `HKCU\Software\Claunchpad` (there is no settings file).
 
-**Mobile access** (off by default) starts every Claude terminal with [Remote Control](https://code.claude.com/docs/en/remote-control), named after the project, so you can follow and answer it from the Claude app on your phone (**Code** tab) or claude.ai/code. It applies to terminals opened after you turn it on, from the panel or the desktop shortcuts, and not to Patrol. It needs an up-to-date Claude Code (`claude update`) signed in with the same claude.ai account as your phone. The terminal has to stay open and the PC awake.
+**Mobile access** (off by default; for all accounts or only the main one) starts every Claude terminal with [Remote Control](https://code.claude.com/docs/en/remote-control), named after the project, so you can follow and answer it from the Claude app on your phone (**Code** tab) or claude.ai/code. It applies to terminals opened after you turn it on, from the panel or the desktop shortcuts, and to Patrol: each patrol step then runs as its own session ("Patrol · project · task 2") that you can watch and message, and closes when the step is done. The working copy of a project you already trusted in Claude is marked as trusted too (in that account's `.claude.json`); if a session still cannot start, for example because you never trusted that project, its steps run hidden as before. It needs an up-to-date Claude Code (`claude update`) signed in with the same claude.ai account as your phone. The terminal has to stay open and the PC awake.
 
 <p align="center"><img src="docs/settings-en.png" width="600" alt="Settings"></p>
 
@@ -113,12 +113,13 @@ If you move the folder later, run `install.cmd` again.
 - Like the viewer it runs in an Edge or Chrome app window on a local server only your machine can reach (random key, closes itself when the window is gone).
 
 ### Patrol mode (overnight, unattended)
-**Patrol** (bottom right) runs Claude on every project one by one while you sleep, then opens a morning briefing. It is off unless you start it, and it uses your Claude plan's usage.
+**Patrol** (bottom right) runs Claude on every project one by one while you sleep, then opens a morning briefing. The briefing starts with a summary table (status, tasks done, time, model and account), with the projects that were not applied on top and one line per project on what to look at first. It is off unless you start it, and it uses your Claude plan's usage.
 
 How it keeps your projects safe:
-- **Small steps.** Claude first reviews the project and writes a short task list, then does the tasks one by one, each in its own session (6 / 4 / 3 tasks for Focus / High / Medium; Low only checks). Within a priority, the project that has waited longest goes first.
+- **Small steps.** Claude first reviews the project and writes a short task list, then does the tasks one by one, each in its own session (6 / 4 / 3 tasks for Focus / High / Medium; Low only checks). A task that runs out of time does not cost you the finished ones: the patrol moves on, and the check is told what was left half done. Within a priority, the project that has waited longest goes first.
 - **Your edits win.** If a file the patrol changed was also changed in the project meanwhile, nothing is applied and the copy waits for you. A project with an active Claude session is left for last, and one that is behind its git remote is skipped.
 - **No connectors.** MCP servers and Chrome are off, so it cannot send mail or spend credits through them.
+- **Your direction.** Put standing wishes and prohibitions for a project in `%USERPROFILE%\Claunchpad-Devriye\yon\<project>.md`; every patrol of that project follows it.
 - **Copies, not originals.** Each project is first backed up as-is (`onceki`), and Claude works in a separate copy (`calisma`) under `%USERPROFILE%\Claunchpad-Devriye\<date>\`.
 - **Second opinion.** A second Claude run compares the copy with the backup. Only if it writes `VERDICT: OK` are the copy's **new and changed** files written into the project. A file you edited during the night is never overwritten by an older copy.
 - **Nothing is ever deleted or moved in your projects.** Write-back only adds and updates (`robocopy /E /XO`, never `/MIR`). Junctions/symlinks and install folders (`node_modules`, `.venv`…) are left exactly as they are.
@@ -184,7 +185,7 @@ Delete the Claunchpad folder, the `Claunchpad` desktop shortcut, the `Claude - *
 - Projeler masaüstünde `Claude - <ad>` kısayolu olarak durur; panel kapalıyken de çalışır.
 - **Fikirler**: Instagram ve X yer imlerinden çıkan fikir notları tek pencerede; ara, süz, sırala, seçtiğin notu bir projenin `from bookmarked ideas\` klasörüne gönder. Notlar `fikir-defteri\notlar\` altındadır (kişisel, git'e girmez). Yer imlerini toplamak için Python, yt-dlp, ffmpeg ve faster-whisper gerekir; var olan notlara bakmak için gerekmez.
 - **Oynatıcı**: projelerdeki görsel, video, ses ve PDF'ler tek pencerede, en yenisi üstte. Claude cevabında bir dosyanın adını geçirince kendiliğinden açılır: tam yol, projeye göre yol, Git Bash yolu (`/c/...`) ya da son 2 saatte değişmiş dosyanın yalnızca adı yeter. Dosya adına göre ara (Ctrl+F), Enter ile varsayılan uygulamada aç. Devriyede açılmaz.
-- **Devriye**: gece projelerde sırayla gözetimsiz Claude çalıştırır. Önce yedek alınır; Claude kopyada önce kısa bir iş listesi çıkarır, sonra işleri teker teker yapar. Aynı dosyayı bu arada sen de değiştirdiysen hiçbir şey işlenmez, kopya seni bekler. Açık oturumu çalışan proje sona kalır, uzak deposunun gerisindeki proje atlanır. MCP bağlayıcıları kapalıdır. İkinci bir kontrol `VERDICT: OK` derse yalnızca yeni ve değişen dosyalar projeye yazılır. **Projelerinde hiçbir dosya silinmez ya da taşınmaz.** Her araç çağrısında çalışan kanca silme/taşımayı, push/yayın/deploy'u, bağlantı (junction/symlink) oluşturmayı, orijinal projeye komutla erişmeyi ve kopya dışına yazmayı engeller; kanca denetleyemezse çağrıyı engeller. Bitince bilgisayar uyur, sabah briefing açılır. Not: kopyanın içinde Claude izin sormadan program çalıştırabilir ve ağa çıkabilir; kanca bir güvenlik ağıdır, tam bir yalıtım (sandbox) değildir.
+- **Devriye**: gece projelerde sırayla gözetimsiz Claude çalıştırır. Önce yedek alınır; Claude kopyada önce kısa bir iş listesi çıkarır, sonra işleri teker teker yapar. Süresi dolan bir iş biten işleri düşürmez: devriye sıradaki işe geçer, kontrole neyin yarım kaldığı söylenir. Aynı dosyayı bu arada sen de değiştirdiysen hiçbir şey işlenmez, kopya seni bekler. Açık oturumu çalışan proje sona kalır, uzak deposunun gerisindeki proje atlanır. MCP bağlayıcıları kapalıdır. İkinci bir kontrol `VERDICT: OK` derse yalnızca yeni ve değişen dosyalar projeye yazılır. **Projelerinde hiçbir dosya silinmez ya da taşınmaz.** Her araç çağrısında çalışan kanca silme/taşımayı, push/yayın/deploy'u, bağlantı (junction/symlink) oluşturmayı, orijinal projeye komutla erişmeyi ve kopya dışına yazmayı engeller; kanca denetleyemezse çağrıyı engeller. Bitince bilgisayar uyur, sabah briefing açılır; en üstünde özet tablo durur (işlenmeyen projeler önce) ve altında her proje için neye bakılacağı tek satırla yazar. Not: kopyanın içinde Claude izin sormadan program çalıştırabilir ve ağa çıkabilir; kanca bir güvenlik ağıdır, tam bir yalıtım (sandbox) değildir.
 
 <p align="center">
   <img src="docs/viewer-tr.png" width="600" alt="Oynatıcı">

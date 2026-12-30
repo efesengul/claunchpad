@@ -4,6 +4,8 @@ $ErrorActionPreference = 'Stop'
 $t = Join-Path $PSScriptRoot '_tmp_guard'
 function Clear-Tmp { if (Test-Path $t) { cmd /c rmdir /s /q "$t" } }   # rmdir junction'ın içine girmez; Remove-Item -Recurse girebilir
 $fail = 0
+# devriye içinde çalışınca kanca devriyenin kendi sınırlarını miras alır: temizle, sonda geri koy
+$guardEnv = @{}; foreach ($n in 'CLAUNCHPAD_GUARD_ROOT', 'CLAUNCHPAD_GUARD_DENY', 'CLAUNCHPAD_STEP') { $guardEnv[$n] = [Environment]::GetEnvironmentVariable($n); [Environment]::SetEnvironmentVariable($n, $null) }
 function Check([string]$name, [bool]$ok) { if ($ok) { Write-Host "ok   $name" } else { Write-Host "FAIL $name" -ForegroundColor Red; $script:fail++ } }
 
 Clear-Tmp
@@ -52,6 +54,7 @@ Remove-Item env:CLAUNCHPAD_GUARD_DENY
 $ErrorActionPreference = 'Continue'; 'bozuk json{' | powershell -NoProfile -ExecutionPolicy Bypass -File $panel -Guard 2>$null; $rcBad = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
 Check 'kanca: bozuk girdide engeller (fail-closed)' ($rcBad -eq 2)
 $env:TEMP = $tempBefore
+foreach ($n in $guardEnv.Keys) { [Environment]::SetEnvironmentVariable($n, $guardEnv[$n]) }
 Check 'silme özelliği tamamen kaldırıldı' (-not (Select-String -LiteralPath $panel -Pattern 'DEVRIYE-SIL|Test-Deletable|_silinenler' -Quiet))
 
 Clear-Tmp
